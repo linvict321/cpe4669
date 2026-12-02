@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Word Count</title>
+  </head>
+  <body>
+    <h1>Distributed Word Count</h1>
+
+    <form id="count-form">
+      <textarea
+        id="text"
+        rows="8"
+        cols="60"
+        placeholder="Enter text to count..."
+        required
+      ></textarea>
+      <br />
+      <button id="submit" type="submit">Count words</button>
+    </form>
+
+    <pre id="result"></pre>
+
+    <script>
+      const form = document.getElementById("count-form");
+      const button = document.getElementById("submit");
+      const result = document.getElementById("result");
+
+      async function readResponse(response) {
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.error || "Request failed");
+        }
+
+        return data;
+      }
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        button.disabled = true;
+        result.textContent = "Counting...";
+
+        try {
+          const response = await fetch("/count", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              text: document.getElementById("text").value,
+            }),
+          });
+
+          const job = await readResponse(response);
+
+          // Wait up to 30 seconds for a worker to finish.
+          for (let attempt = 0; attempt < 30; attempt++) {
+            const response = await fetch(job.result_url);
+            const data = await readResponse(response);
+
+            if (data.status === "completed") {
+              result.textContent = JSON.stringify(data, null, 2);
+              return;
+            }
+
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+          }
+
+          result.textContent =
+            "Still processing. Check the result at " + job.result_url;
+        } catch (error) {
+          result.textContent = "Error: " + error.message;
+        } finally {
+          button.disabled = false;
+        }
+      });
+    </script>
+  </body>
+</html>
