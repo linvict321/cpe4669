@@ -79,10 +79,10 @@ kubectl --context kind-lab8 rollout status deployment/worker --timeout=120s
 Verify everything is running in the cluster correctly.
 
 ```bash
-kubectl --context kind-lab8 get pods,services
+kubectl --context kind-lab8 get pods,services,pvc,pv
 ```
 
-The following should output if everything was successful.
+The following pods should output if everything was successful.
 
 ```
 frontend-...   1/1   Running
@@ -98,6 +98,15 @@ kubectl --context kind-lab8 port-forward service/frontend 5000:5000
 ```
 
 Now you can open `http://localhost:5000/` in a browser and use the application.
+
+To query the persistently stored contents after sending a word count reqest, use:
+
+```bash
+kubectl --context kind-lab8 exec deployment/redis -- \
+  redis-cli GET "result:<request-id>"
+```
+
+Note that this persistent storage does not survive deleting the pod cluster.
 
 ### Troubleshooting
 
