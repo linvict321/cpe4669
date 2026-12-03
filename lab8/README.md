@@ -71,6 +71,22 @@ To then turn off the Docker Engine and its socket entirely:
 sudo systemctl stop docker.service docker.socket
 ```
 
+## Kubernetes
+
+kubectl can be installed according to the kubernetes docs for cli cluster management. I used apt for WSL Ubuntu 22.04 (see [Install using native package management](https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/))
+
+Kind is used for local kubernetes environment management, which I installed via go within my WSL terminal (make sure go is installed first):
+
+```bash
+go install sigs.k8s.io/kind@v0.33.0
+```
+
+A cluster can then be created using
+
+```bash
+kind create cluster --name lab8
+```
+
 ## Structure
 
 Uses Flask and a simple Redis datastore like in the [Docker Quickstart](https://docs.docker.com/compose/gettingstarted/). Note don't need a custom storage Dockerfile, as Docker Compose runs the Redis image directly; i.e. the datastore container runs Redis, and the volume stores its files.
