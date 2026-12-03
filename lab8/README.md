@@ -1,6 +1,6 @@
 # Lab 8 - Distributed Word Count With Docker & Kubernetes
 
-## To Run with Docker Engine
+## Startup Docker Engine
 
 Make sure the docker socket is active (commands for in WSL Ubuntu)
 
@@ -16,7 +16,117 @@ sudo usermod -aG docker "$USER"
 newgrp docker
 ```
 
-Then from within `lab8`, to start all the service containers run
+To turn off the Docker Engine and its socket entirely when finished:
+
+```bash
+sudo systemctl stop docker.service docker.socket
+```
+
+## Kubernetes
+
+kubectl can be installed according to the kubernetes docs for cli cluster management. I used apt for WSL Ubuntu 22.04 (see [Install using native package management](https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/))
+
+Kind is used for local kubernetes environment management, which I installed via go within my WSL terminal (make sure go is installed first):
+
+```bash
+go install sigs.k8s.io/kind@v0.33.0
+```
+
+### Cluster Setup
+
+1. To then use Kind to locally host the word counter app, a cluster is first created.
+
+```bash
+kind create cluster --name lab8
+```
+
+2. Verify the cluster is running. You should see `lab8-control-plane` with status `Ready`
+
+```bash
+kubectl --context kind-lab8 get nodes
+```
+
+3. Then build the application images. Note we don't build redis since that's pulled from dockerhub(?)
+
+```bash
+docker build -t lab8-frontend:latest ./frontend
+docker build -t lab8-worker:latest ./worker
+```
+
+4. The frontend and worker custom Docker images must be loaded from your host Docker Engine into the Kind cluster's node(s).
+
+```bash
+kind load docker-image lab8-frontend:latest lab8-worker:latest --name lab8
+```
+
+5. Deploy the Redis pod first. Necessary since the worker(s) immediately connect to Redis when starting, so this avoids a worker startup failure (if Redis were unavailable).
+
+```bash
+kubectl --context kind-lab8 apply -f k8s/redis.yaml
+kubectl --context kind-lab8 rollout status deployment/redis --timeout=120s
+```
+
+6. Deploy the frontend and worker pods
+
+```bash
+kubectl --context kind-lab8 apply -f k8s/frontend.yaml
+kubectl --context kind-lab8 apply -f k8s/worker.yaml
+
+kubectl --context kind-lab8 rollout status deployment/frontend --timeout=120s
+kubectl --context kind-lab8 rollout status deployment/worker --timeout=120s
+```
+
+Verify everything is running in the cluster correctly.
+
+```bash
+kubectl --context kind-lab8 get pods,services
+```
+
+The following should output if everything was successful.
+
+```
+frontend-...   1/1   Running
+redis-...      1/1   Running
+worker-...     1/1   Running
+worker-...     1/1   Running
+```
+
+7. Open the frontend
+
+```bash
+kubectl --context kind-lab8 port-forward service/frontend 5000:5000
+```
+
+Now you can open `http://localhost:5000/` in a browser and use the application.
+
+### Troubleshooting
+
+If a pod fails, inspect it with
+
+```bash
+kubectl --context kind-lab8 describe pod <pod-name>
+kubectl --context kind-lab8 logs <pod-name>
+```
+
+### Cluster Teardown
+
+To tear down the cluster, its node containers, and everything deployed within (frontend, workers, redis) when finished:
+
+```bash
+kind delete cluster --name lab8
+```
+
+Then ctcl+c the terminal running kubectl port-forward. Verify the cluster is closed using
+
+```bash
+kind get clusters
+```
+
+## Running with Docker Compose (Part 1 of lab)
+
+This was the first implementation of running the word counter app, before the kubernetes local implementation was set up.
+
+From within `lab8`, to start all the service containers run
 
 ```bash
 docker compose up --build
@@ -28,8 +138,6 @@ You can then check the status of the containers in a separate terminal (also wit
 docker compose ps
 docker compose volumes
 ```
-
-## Using the Word Count App
 
 Once the containers are running, you can then submit requests for the word count service, by visiting `localhost:5000` in a browser.
 
@@ -63,28 +171,6 @@ To shut down the Docker containers use:
 
 ```bash
 docker compose down
-```
-
-To then turn off the Docker Engine and its socket entirely:
-
-```bash
-sudo systemctl stop docker.service docker.socket
-```
-
-## Kubernetes
-
-kubectl can be installed according to the kubernetes docs for cli cluster management. I used apt for WSL Ubuntu 22.04 (see [Install using native package management](https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/))
-
-Kind is used for local kubernetes environment management, which I installed via go within my WSL terminal (make sure go is installed first):
-
-```bash
-go install sigs.k8s.io/kind@v0.33.0
-```
-
-A cluster can then be created using
-
-```bash
-kind create cluster --name lab8
 ```
 
 ## Structure
