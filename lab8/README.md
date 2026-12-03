@@ -57,6 +57,20 @@ The results can be retrieved via:
 curl -sS http://localhost:5000/results/some-request-id
 ```
 
+## Shutdown
+
+To shut down the Docker containers use:
+
+```bash
+docker compose down
+```
+
+To then turn off the Docker Engine and its socket entirely:
+
+```bash
+sudo systemctl stop docker.service docker.socket
+```
+
 ## Structure
 
 Uses Flask and a simple Redis datastore like in the [Docker Quickstart](https://docs.docker.com/compose/gettingstarted/). Note don't need a custom storage Dockerfile, as Docker Compose runs the Redis image directly; i.e. the datastore container runs Redis, and the volume stores its files.
