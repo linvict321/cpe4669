@@ -23,12 +23,19 @@ import (
 
 //what should we set our fail time, and x_time, y_time, variables to?
 //note: x_time = increment heartbeat, y_time = send membership, fail_time = if not manually killing nodes can set time to kill
+const (
+	X_TIME    = 1 //increments heartbeat counter every x seconds
+	Y_TIME    = 2 //send membership table every y seconds
+	//time for node to fail, from slides log(N) = log(8) = 3
+)
+var failTime = float64(3 * Y_TIME)
+var Z_TIME = CrashTime()
 
 // gossip/membership protocol structs
 type Membership struct {
 	id      int
 	hbCount int64
-	time    time.Time
+	time    float64
 	alive   bool
 }
 
@@ -103,13 +110,15 @@ func ParseArgs() CliArgs {
 }
 
 func initNode(args CliArgs) *Node { // Go garbage collector means don't need to worry about dangling pointer like in C
-	time := time.Now()
+	time := float64(time.Now().UnixNano()) / float64(time.Second)
 	node := new(Node)
 	node.id = args.id
 	node.port = BASE_PORT + args.id
 	node.totalNodes = args.N
 	node.peers = make(map[int]*rpc.Client, args.N)
 
+	//should we just combine the Membership struct into the Node struct, and then node.membership = make(map[int]Node, args.N)
+	//so that the membership table is actually a table of nodes with id indexes, but rn its table of Membership structs with id indexes
 	node.membership = make(map[int]Membership, args.N)
 	node.membership[node.id] = Membership{ //init self membership
 		id: node.id, hbCount: 0, time: time, alive: true,
@@ -125,6 +134,18 @@ func initNode(args CliArgs) *Node { // Go garbage collector means don't need to 
 	}
 
 	return node
+}
+
+//
+// Gossip Funcs
+//
+
+// Generate random crash time from 10-60 seconds
+func CrashTime() int {
+	rand.Seed(time.Now().UnixNano())
+	max := 60
+	min := 15
+	return rand.Intn(max-min) + min
 }
 
 //from lab5, tweaked a little
@@ -151,22 +172,22 @@ func (node *Node) InitializeNeighbors() [2]int {
 func (node *Node) incrementHb() {
 	self := node.membership[node.id]
 	self.hbCount++
-	self.time = time.Now()
+	self.time = float64(time.Now().UnixNano()) / float64(time.Second)
 	self.alive = true
 	node.membership[node.id] = self
 }
 
 //from lab5, slightly modified for GossipArgs
-func (node *Node) combineTables(incoming GossipArgs) {
+func (node *Node) combineTables(incoming GossipArgs, reply *GossipReply) {
 	for id, receiving := range incoming.Members { //iterate through node ids in membership table
 		old, exists := node.membership[id] //check if have node in membership table
 		if exists {
 			if receiving.hbCount > old.hbCount { //update membership entry
-				receiving.time = time.Now()
+				receiving.time = float64(time.Now().UnixNano()) / float64(time.Second)
 				node.membership[id] = receiving
 			}
 		} else { //add to membership table
-			receiving.time = time.Now()
+			receiving.time = float64(time.Now().UnixNano()) / float64(time.Second)
 			node.membership[id] = receiving
 		}
 	}
@@ -187,12 +208,14 @@ func (node *Node) GossipRPC(peerId int, args *GossipArgs, reply *GossipReply) {
 
 // checkFailures() from lab5 should be pretty similar
 func (node *Node) CheckFailures() {
-	for id, member := range node.membership {
-		//need fail_timeout variables
-		//if member.Alive && time.Since(member.Time) > FAIL_TIMEOUT {
-		//}
-		id = id
-		member = member
+	for nodeId, member := range node.membership {
+		curTime := float64(time.Now().UnixNano()) / float64(time.Second)
+			if nodeId == node.id {
+				continue
+			}
+			if member.alive && (curTime - member.time ) > failTime {
+				member.alive = false
+			}
 	}
 }
 
@@ -332,6 +355,69 @@ func main() {
 	time.Sleep(time.Duration(3) * time.Second)
 
 	//do we do time.AfterFunc() stuff to call gossip funcs? like from lab5 or do we want a better way
-	//wg.Add(1)
+	wg.Add(1)
+	time.AfterFunc(time.Second*X_TIME, func() { node.runAfterX() })
+	time.AfterFunc(time.Second*Y_TIME, func() { node.runAfterY() })
+	time.AfterFunc(time.Second*time.Duration(Z_TIME), func() { node.runAfterZ() })
+
 	wg.Wait() // keep at end of main to keep the nodes running forever
+}
+
+//Lab 5 Funcs
+//from lab5, slightly tweaked variable names, and made node func
+func (node *Node) runAfterX() {
+	//increment heartbeat every x seconds
+	node.incrementHb()
+	//fmt.Printf("Node %d: heartbeat incremented to %d\n", id, node.Hbcounter) //commented out for cleaner debugging screen
+
+	//reschedule for next x seconds
+	time.AfterFunc(time.Second*X_TIME, node.runAfterX)
+}
+
+//from lab5, slightly tweaked variable names, and made node func
+func (node *Node) runAfterY() {
+	//every y seconds each node sends its current heartbeat/membership table to its 2 neighbors
+	//a node receives a table and updates it local info
+
+	args := GossipArgs {node.membership}
+	reply := GossipReply {}
+	//send our table to 2 neighbors
+	for _, nID := range node.neighbors {
+		//sendMessage(server, nID, **membership)
+		node.GossipRPC(nID, &args, &reply)
+	}
+
+	//read and merge incoming gossip, with new functionality RPC cals combineTables directly so i don't think we need any of this
+	//newMembership := readMessages(server, id)
+	//node.combineTables(newMembership, &reply)
+	node.printMembership()
+	node.CheckFailures()
+
+	//reschedule for next y secs
+	time.AfterFunc(time.Second*Y_TIME, func() { node.runAfterY() })
+}
+
+//from lab5, slightly tweaked variable names, and made node func
+func (node *Node) runAfterZ() {
+	//simulate one node failing every z secs
+	self_membership := node.membership[node.id] //can't modify cuz returns copy of struct
+	self_membership.alive = false
+	node.membership[node.id] = self_membership //set to modified copy
+	fmt.Printf("Node %d died.\n", node.id)
+	time.Sleep(time.Duration(9) * time.Second) //is this enough time?
+	//just sleep the node longer then the fail time
+}
+
+//from lab5, slightly tweaked variable names, and made node func
+func (node *Node) printMembership() {
+	members := node.membership
+	fmt.Printf("<<<<<MEMBERSHIP TABLE>>>>>\n")
+	for _, val := range members {
+		status := "is Alive"
+		if !val.alive {
+			status = "is Dead"
+		}
+		fmt.Printf("Node %d has hb %d, time %.1f and %s\n", val.id, val.hbCount, val.time, status)
+	}
+	fmt.Println("")
 }
