@@ -9,6 +9,7 @@ cd lab7
 ```
 
 To start all the server nodes simulataneously as individual processes, use the following, with <N> being the total number of server nodes.
+#### Note: Minimum of 3 server nodes required, ideally test with 5
 
 ```sh
 python start_nodes.py <N>

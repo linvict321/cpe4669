@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 import os
 
-BASE_PORT = 18080
+BASE_PORT = 5000 #18080
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Script for starting up N nodes for DynamoDB.")

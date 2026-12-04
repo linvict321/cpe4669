@@ -31,12 +31,12 @@ const (
 var failTime = float64(3 * Y_TIME)
 var Z_TIME = CrashTime()
 
-// gossip/membership protocol structs
+// gossip/membership protocol structs, they need to be uppercase omg
 type Membership struct {
-	id      int
-	hbCount int64
-	time    float64
-	alive   bool
+	Id      int
+	HbCount int64
+	Time    float64
+	Alive   bool
 }
 
 type GossipArgs struct { //sending request
@@ -78,7 +78,7 @@ type CliArgs struct {
 	id, N int
 }
 
-const BASE_PORT int = 18080
+const BASE_PORT int = 5000 //18080
 const MAX_RETRIES int = 10
 const NUM_VIRTUAL_NODES_PER_PHYS_NODE int = 4
 const NUM_REPLICAS int = 3
@@ -121,7 +121,7 @@ func initNode(args CliArgs) *Node { // Go garbage collector means don't need to 
 	//so that the membership table is actually a table of nodes with id indexes, but rn its table of Membership structs with id indexes
 	node.membership = make(map[int]Membership, args.N)
 	node.membership[node.id] = Membership{ //init self membership
-		id: node.id, hbCount: 0, time: time, alive: true,
+		Id: node.id, HbCount: 0, Time: time, Alive: true,
 	}
 
 	//rand returns array int[2] of both neighbors ids
@@ -152,7 +152,7 @@ func CrashTime() int {
 func RandInt(totNodes int) int {
 	rand.Seed(time.Now().UnixNano())
 	//rand.New(rand.NewSource())
-	return rand.Intn(totNodes-1+1) + 1
+	return rand.Intn(totNodes)
 }
 
 //figure out rand stuff later i dont gaf
@@ -171,37 +171,44 @@ func (node *Node) InitializeNeighbors() [2]int {
 // heartbeat/gossip funcs
 func (node *Node) incrementHb() {
 	self := node.membership[node.id]
-	self.hbCount++
-	self.time = float64(time.Now().UnixNano()) / float64(time.Second)
-	self.alive = true
+	self.HbCount++
+	self.Time = float64(time.Now().UnixNano()) / float64(time.Second)
+	self.Alive = true
 	node.membership[node.id] = self
 }
 
 //from lab5, slightly modified for GossipArgs
-func (node *Node) combineTables(incoming GossipArgs, reply *GossipReply) {
+func (node *Node) CombineTables(incoming GossipArgs, reply *GossipReply) error {
 	for id, receiving := range incoming.Members { //iterate through node ids in membership table
 		old, exists := node.membership[id] //check if have node in membership table
 		if exists {
-			if receiving.hbCount > old.hbCount { //update membership entry
-				receiving.time = float64(time.Now().UnixNano()) / float64(time.Second)
+			if receiving.HbCount > old.HbCount { //update membership entry
+				receiving.Time = float64(time.Now().UnixNano()) / float64(time.Second)
 				node.membership[id] = receiving
 			}
 		} else { //add to membership table
-			receiving.time = float64(time.Now().UnixNano()) / float64(time.Second)
+			receiving.Time = float64(time.Now().UnixNano()) / float64(time.Second)
 			node.membership[id] = receiving
 		}
 	}
+
+	return nil
 }
 
 //gossip round func to send to two random neighbors (if same as last lab)
 
 // actual gossipRPC function to connect to the client and send
-func (node *Node) GossipRPC(peerId int, args *GossipArgs, reply *GossipReply) {
-	var req = GossipArgs{Members: node.membership}
-	//call combineTables function immediately, but might want to add mutex lock for when two neighbors want to 
+func (node *Node) GossipRPC(peerId int, args GossipArgs, reply *GossipReply) {
+	peers, exist := node.peers[peerId] //adding this b/c when have no client connection & peers not setup, is nil and segfaults
+	if !exist || peers == nil{
+		fmt.Printf("Node %d: no connection to peer %d found\n", node.id, peerId)
+		return
+	}
+
+	//call CombineTables function immediately, but might want to add mutex lock for when two neighbors want to 
 	node.mu.Lock()
-	if err := node.peers[peerId].Call("Node.combineTables", req, reply); err != nil {
-		fmt.Println("Error: Node.combineTables()", err) 
+	if err := node.peers[peerId].Call("Node.CombineTables", args, reply); err != nil {
+		fmt.Println("Error: Node.CombineTables()", err) 
 	}
 	node.mu.Unlock()
 }
@@ -213,8 +220,8 @@ func (node *Node) CheckFailures() {
 			if nodeId == node.id {
 				continue
 			}
-			if member.alive && (curTime - member.time ) > failTime {
-				member.alive = false
+			if member.Alive && (curTime - member.Time ) > failTime {
+				member.Alive = false
 			}
 	}
 }
@@ -346,7 +353,8 @@ func main() {
 		}
 		if err != nil {
 			node.PrintMsg(fmt.Sprintf("Failed to connect to node %d: %v", i, err))
-			continue
+			//continue //commenting this out b/c if fails to connect we get segfaults for running other funcs like rpc
+			os.Exit(0)
 		}
 		node.peers[i] = peer
 		msg := fmt.Sprintf("Connected to node %d\n", i)
@@ -384,12 +392,12 @@ func (node *Node) runAfterY() {
 	//send our table to 2 neighbors
 	for _, nID := range node.neighbors {
 		//sendMessage(server, nID, **membership)
-		node.GossipRPC(nID, &args, &reply)
+		node.GossipRPC(nID, args, &reply)
 	}
 
-	//read and merge incoming gossip, with new functionality RPC cals combineTables directly so i don't think we need any of this
+	//read and merge incoming gossip, with new functionality RPC cals CombineTables directly so i don't think we need any of this
 	//newMembership := readMessages(server, id)
-	//node.combineTables(newMembership, &reply)
+	//node.CombineTables(newMembership, &reply)
 	node.printMembership()
 	node.CheckFailures()
 
@@ -401,7 +409,7 @@ func (node *Node) runAfterY() {
 func (node *Node) runAfterZ() {
 	//simulate one node failing every z secs
 	self_membership := node.membership[node.id] //can't modify cuz returns copy of struct
-	self_membership.alive = false
+	self_membership.Alive = false
 	node.membership[node.id] = self_membership //set to modified copy
 	fmt.Printf("Node %d died.\n", node.id)
 	time.Sleep(time.Duration(9) * time.Second) //is this enough time?
@@ -414,10 +422,10 @@ func (node *Node) printMembership() {
 	fmt.Printf("<<<<<MEMBERSHIP TABLE>>>>>\n")
 	for _, val := range members {
 		status := "is Alive"
-		if !val.alive {
+		if !val.Alive {
 			status = "is Dead"
 		}
-		fmt.Printf("Node %d has hb %d, time %.1f and %s\n", val.id, val.hbCount, val.time, status)
+		fmt.Printf("Node %d has hb %d, time %.1f and %s\n", val.Id, val.HbCount, val.Time, status)
 	}
 	fmt.Println("")
 }
