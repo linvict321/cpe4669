@@ -131,6 +131,42 @@ Then ctcl+c the terminal running kubectl port-forward. Verify the cluster is clo
 kind get clusters
 ```
 
+### Rolling Out Updates (Part 8)
+
+A dummy frontend v2 version exists in `frontend/templates/index_v2.html`. To demonstrate rolling out an update, make the following (temporary) changes.
+
+1. Update the `/` route in `frontend/app.py` to `return render_template("index_v2.html")`
+2. Build a new frontend image tagged `v2` and load into Kind
+
+```bash
+docker build -t lab8-frontend:v2 ./frontend
+kind load docker-image lab8-frontend:v2 --name lab8
+```
+
+3. Within `k8s/frontend.yaml`, change the `Deployment` portion's `container` `image` from `lab8-frontend:latest` to `lab8-frontend:v2`
+4. Now apply the rollout. Kind will create a new frontend pod and replace the old one.
+
+```bash
+kubectl --context kind-lab8 apply -f k8s/frontend.yaml
+kubectl --context kind-lab8 rollout status deployment/frontend --timeout=120s
+kubectl --context kind-lab8 get pods -l app=frontend
+```
+
+5. Now restart the port-forward connection and then revisit the site.
+
+```bash
+kubectl --context kind-lab8 port-forward service/frontend 5000:5000
+```
+
+### Rollback Update (Part 9)
+
+```bash
+kubectl --context kind-lab8 rollout undo deployment/frontend
+kubectl --context kind-lab8 rollout status deployment/frontend --timeout=120s
+```
+
+This is a temporary rollback, you would need to reverse all the changes made in Part 8 for this rollback to persist when restarting the cluster.
+
 ## Running with Docker Compose (Part 1 of lab)
 
 This was the first implementation of running the word counter app, before the kubernetes local implementation was set up.
