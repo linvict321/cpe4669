@@ -11,7 +11,7 @@ cd lab7
 To start all the server nodes simulataneously as individual processes, use the following, with <N> being the total number of server nodes.
 
 ```sh
-python start_election.py <N>
+python start_nodes.py <N>
 ```
 
 Then, start the client process in a separate terminal by running
