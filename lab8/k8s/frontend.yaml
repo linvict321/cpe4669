@@ -18,6 +18,24 @@ spec:
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 5000
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 5000
+              httpHeaders:
+                - name: Health-Check
+                  value: readinessProbe
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 5000
+              httpHeaders:
+                - name: Health-Check
+                  value: readinessProbe
+            initialDelaySeconds: 5
+            periodSeconds: 5
           env:
             - name: REDIS_URL
               value: "redis://redis:6379/0"
