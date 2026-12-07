@@ -9,10 +9,10 @@ import redis
 def main():
     db = redis.Redis.from_url(os.environ["REDIS_URL"])
     text = "hello world " * 50000
-    deadline = time.monotonic() + 300
+    deadline = time.monotonic() + 30
     submitted = 0
 
-    print("Generating word-count jobs for five minutes...", flush=True)
+    print("Generating word-count jobs for 30 seconds...", flush=True)
 
     while time.monotonic() < deadline:
         if db.llen("wordcount:jobs") < 40:
