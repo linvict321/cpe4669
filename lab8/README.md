@@ -209,7 +209,7 @@ kubectl --context kind-lab8 get pods -l app=worker -w
 Now run the high-load simulation script to induce the HPA to increase the number of worker pods.
 
 ```bash
-kubectl --context kind-lab8 exec -i deployment/frontend -- python - < scripts/hpa_load_test.py
+kubectl --context kind-lab8 exec -i deployment/frontend -- python - < scripts/load_test.py
 ```
 
 ## Running with Docker Compose (Part 1 of lab)
