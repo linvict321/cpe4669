@@ -181,10 +181,11 @@ CPU metrics (upon which to base the HPA on) must be available. Check using
 kubectl --context kind-lab8 top pods
 ```
 
-If you get `error: Metrics API not available`, install the Metrics Server
+If you get `error: Metrics API not available`, install the Metrics Server and add the certificate workaround for Metrics Server to skip checking the HPA node's certificate.
 
 ```bash
 kubectl --context kind-lab8 apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
+kubectl --context kind-lab8 patch deployment metrics-server -n kube-system --type=json -p='[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]'
 ```
 
 Now apply the HPA yaml.
