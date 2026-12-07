@@ -24,7 +24,7 @@ spec:
               port: 5000
               httpHeaders:
                 - name: Health-Check
-                  value: readinessProbe
+                  value: livenessProbe
             initialDelaySeconds: 5
             periodSeconds: 5
           readinessProbe:
