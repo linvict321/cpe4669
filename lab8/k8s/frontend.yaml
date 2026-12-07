@@ -1,57 +1,3 @@
-<<<<<<< HEAD
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: frontend
-spec:
-  replicas: 1
-  selector:
-    matchLabels:
-      app: frontend
-  template:
-    metadata:
-      labels:
-        app: frontend
-    spec:
-      containers:
-        - name: frontend
-          image: lab8-frontend:latest
-          imagePullPolicy: IfNotPresent
-          ports:
-            - containerPort: 5000
-          livenessProbe:
-            httpGet:
-              path: /
-              port: 5000
-              httpHeaders:
-                - name: Health-Check
-                  value: readinessProbe
-            initialDelaySeconds: 5
-            periodSeconds: 5
-          readinessProbe:
-            httpGet:
-              path: /
-              port: 5000
-              httpHeaders:
-                - name: Health-Check
-                  value: readinessProbe
-            initialDelaySeconds: 5
-            periodSeconds: 5
-          env:
-            - name: REDIS_URL
-              value: "redis://redis:6379/0"
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: frontend
-spec:
-  selector:
-    app: frontend
-  ports:
-    - port: 5000
-      targetPort: 5000
-=======
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -104,4 +50,3 @@ spec:
   ports:
     - port: 5000
       targetPort: 5000
->>>>>>> 6726b2ccac8d79750e785c222254762b29ba67dc
