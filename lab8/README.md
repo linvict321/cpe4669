@@ -173,6 +173,44 @@ kubectl --context kind-lab8 port-forward service/frontend 5000:5000
 
 This is a temporary rollback, you would need to reverse all the changes made in Part 8 for this rollback to persist when restarting the cluster.
 
+## Horizontal Pod Autoscaling (HPA) (Part 11)
+
+CPU metrics (upon which to base the HPA on) must be available. Check using
+
+```bash
+kubectl --context kind-lab8 top pods
+```
+
+If you get `error: Metrics API not available`, install the Metrics Server
+
+```bash
+kubectl --context kind-lab8 apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
+```
+
+Now apply the HPA yaml.
+
+```bash
+kubectl --context kind-lab8 apply -f k8s/worker-hpa.yaml
+```
+
+To monitor the HPA continuously:
+
+```bash
+kubectl --context kind-lab8 get hpa worker -w
+```
+
+In a separate terminal, watch the pods continuously:
+
+```bash
+kubectl --context kind-lab8 get pods -l app=worker -w
+```
+
+Now run the high-load simulation script to induce the HPA to increase the number of worker pods.
+
+```bash
+kubectl --context kind-lab8 exec -i deployment/frontend -- python - < scripts/hpa_load_test.py
+```
+
 ## Running with Docker Compose (Part 1 of lab)
 
 This was the first implementation of running the word counter app, before the kubernetes local implementation was set up.
