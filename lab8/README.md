@@ -165,6 +165,12 @@ kubectl --context kind-lab8 rollout undo deployment/frontend
 kubectl --context kind-lab8 rollout status deployment/frontend --timeout=120s
 ```
 
+Then restart the port-forward connection again and revisit the site.
+
+```bash
+kubectl --context kind-lab8 port-forward service/frontend 5000:5000
+```
+
 This is a temporary rollback, you would need to reverse all the changes made in Part 8 for this rollback to persist when restarting the cluster.
 
 ## Running with Docker Compose (Part 1 of lab)
