@@ -2,6 +2,16 @@
 
 ## Startup Docker Engine
 
+Note that if you installed Docker Engine/Desktop on Windows rather than directly inside WSL Ubuntu, follow these instructions before proceeding:
+
+```
+Open Docker Desktop from the Windows Start menu. Check:
+- Settings → General → Use WSL 2 based engine is enabled, if shown.
+- Settings → Resources → WSL Integration has their Ubuntu distribution enabled.
+- Click Apply / Apply & Restart if changes are pending.
+If WSL Integration is missing, use Docker’s system tray menu to Switch to Linux containers, if offered. These settings follow
+```
+
 Make sure the docker socket is active (commands for in WSL Ubuntu)
 
 ```bash
