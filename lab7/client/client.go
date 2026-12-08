@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"flag"
 	"fmt"
+	"lab7/vectorclock"
 	"log"
 	"net/rpc"
 	"os"
@@ -22,6 +23,15 @@ type clientGetArgs struct {
 
 type clientGetReply struct {
 	Value string
+}
+
+type clientGetAllArgs struct {
+	ID int
+}
+
+type clientGetAllReply struct {
+	ID int
+	Store vectorclock.Store
 }
 
 func main() {

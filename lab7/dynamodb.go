@@ -76,6 +76,15 @@ type GetReply struct {
 	Value string
 }
 
+type clientGetAllArgs struct {
+	ID int
+}
+
+type clientGetAllReply struct {
+	ID int
+	Store vectorclock.Store
+}
+
 type CliArgs struct {
 	id, N int
 }

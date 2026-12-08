@@ -72,18 +72,18 @@ type Version struct {
 }
 
 type Store struct {
-	data map[string][]Version
+	Data map[string][]Version
 }
 
 func NewStore() *Store {
-	return &Store{data: make(map[string][]Version)}
+	return &Store{Data: make(map[string][]Version)}
 }
 
 //stores a value if it's new, rejects it if stale, keeps it if concurrent
 func(s *Store) PutVersion(key string, value string, clock VectorClock) bool {
-	siblings := s.data[key]
+	siblings := s.Data[key]
 	if len(siblings) == 0 {
-		s.data[key] = []Version{{Value: value, Clock: clock}}
+		s.Data[key] = []Version{{Value: value, Clock: clock}}
 		return true
 	}
 
@@ -104,12 +104,12 @@ func(s *Store) PutVersion(key string, value string, clock VectorClock) bool {
 		return false
 	}
 	kept = append(kept, Version{Value: value, Clock: clock})
-	s.data[key] = kept
+	s.Data[key] = kept
 	return true
 }
 
 func(s *Store) GetVersions(key string) []Version {
-	out := make([]Version, len(s.data[key]))
-	copy(out, s.data[key])
+	out := make([]Version, len(s.Data[key]))
+	copy(out, s.Data[key])
 	return out
 }
