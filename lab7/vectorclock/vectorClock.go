@@ -1,4 +1,4 @@
-package main
+package vectorclock
 
 //maps node IDs to counters
 type VectorClock map[int]int

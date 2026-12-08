@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"lab7/vectorclock"
 )
 
 //coordinator handles looking at temp node (sloppy quorum and hinted handoff) to get info back to revived node, the node itself won't know
@@ -288,7 +290,7 @@ func (node *Node) Put(req *PutArgs, reply *PutReply) error {
 type KV struct {
 	mu     sync.Mutex
 	nodeId int
-	store  *Store
+	store  *vectorclock.Store
 }
 
 func (kv *KV) Get(args *GetArgs, reply *GetReply) error {
@@ -319,7 +321,7 @@ func main() {
 	args := ParseArgs()
 	node := initNode(args)
 	kv := new(KV)
-	kv.store = NewStore()
+	kv.store = vectorclock.NewStore()
 	kv.nodeId = args.id
 
 	rpc.Register(node) // register node with `rpc.DefaultServer`

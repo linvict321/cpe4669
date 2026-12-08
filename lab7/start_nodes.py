@@ -29,7 +29,8 @@ def main():
     ).resolve()
     subprocess.run(
         ["go", "build", "-o", str(executable),
-         "dynamodb.go", "vectorClock.go", "merkletree.go", "consistentHash.go"],
+         "."],
+        cwd=Path(__file__).resolve().parent,
         check=True,
     )
 
