@@ -141,6 +141,14 @@ Then ctcl+c the terminal running kubectl port-forward. Verify the cluster is clo
 kind get clusters
 ```
 
+## Failure Detection and Recovery (Part 6)
+
+Simulate a pod failure by manually deleting one pod using, then watch Kind automatically create a new pod to replace it.
+
+```bash
+kubectl --context kind-lab8 delete pod <pod-name>
+```
+
 ### Rolling Out Updates (Part 8)
 
 A dummy frontend v2 version exists in `frontend/templates/index_v2.html`. To demonstrate rolling out an update, make the following (temporary) changes.
