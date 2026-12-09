@@ -45,6 +45,7 @@ def main():
         for process in processes:
             process.wait()
 
+    # kill all server nodes by interrupting the terminal this is running on
     except KeyboardInterrupt:
         pass
     finally:

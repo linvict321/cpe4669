@@ -76,13 +76,18 @@ type GetReply struct {
 	Value string
 }
 
-type clientGetAllArgs struct {
-	ID int
+type GetAllArgs struct {
 }
 
-type clientGetAllReply struct {
-	ID int
+type GetAllReply struct {
 	Store vectorclock.Store
+}
+
+type ClientGetAllArgs struct {
+}
+
+type ClientGetAllReply struct {
+	Stores map[int]vectorclock.Store
 }
 
 type CliArgs struct {
@@ -291,6 +296,21 @@ func (node *Node) Put(req *PutArgs, reply *PutReply) error {
 	return nil
 }
 
+func (node *Node) GetAll(req *ClientGetAllArgs, reply *ClientGetAllReply) error {
+	reply.Stores = make(map[int]vectorclock.Store)
+	for i := range node.totalNodes {
+		nodeReq := new(GetAllArgs)
+		nodeReply := new(GetAllReply)
+		err := node.peers[i].Call("KV.GetAll", nodeReq, nodeReply)
+		if err != nil {
+			fmt.Printf("Error: Node '%d' not available!", i)
+			continue
+		}
+		reply.Stores[i] = nodeReply.Store
+	}
+	return nil
+}
+
 //
 // Server
 //
@@ -326,6 +346,15 @@ func (kv *KV) Put(args *PutArgs, reply *PutReply) error {
 	return nil
 }
 
+func (kv *KV) GetAll(args *GetAllArgs, reply *GetAllReply) error {
+	kv.mu.Lock()
+	defer kv.mu.Unlock()
+
+	reply.Store = *kv.store
+
+	return nil
+}
+ 
 func main() {
 	args := ParseArgs()
 	node := initNode(args)
