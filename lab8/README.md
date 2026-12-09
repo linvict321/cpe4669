@@ -2,6 +2,16 @@
 
 ## Startup Docker Engine
 
+Note that if you installed Docker Engine/Desktop on Windows rather than directly inside WSL Ubuntu, follow these instructions before proceeding:
+
+```
+Open Docker Desktop from the Windows Start menu. Check:
+- Settings → General → Use WSL 2 based engine is enabled, if shown.
+- Settings → Resources → WSL Integration has their Ubuntu distribution enabled.
+- Click Apply / Apply & Restart if changes are pending.
+If WSL Integration is missing, use Docker’s system tray menu to Switch to Linux containers, if offered. These settings follow
+```
+
 Make sure the docker socket is active (commands for in WSL Ubuntu)
 
 ```bash
@@ -129,6 +139,95 @@ Then ctcl+c the terminal running kubectl port-forward. Verify the cluster is clo
 
 ```bash
 kind get clusters
+```
+
+## Failure Detection and Recovery (Part 6)
+
+Simulate a pod failure by manually deleting one pod using, then watch Kind automatically create a new pod to replace it.
+
+```bash
+kubectl --context kind-lab8 delete pod <pod-name>
+```
+
+### Rolling Out Updates (Part 8)
+
+A dummy frontend v2 version exists in `frontend/templates/index_v2.html`. To demonstrate rolling out an update, make the following (temporary) changes.
+
+1. Update the `/` route in `frontend/app.py` to `return render_template("index_v2.html")`
+2. Build a new frontend image tagged `v2` and load into Kind
+
+```bash
+docker build -t lab8-frontend:v2 ./frontend
+kind load docker-image lab8-frontend:v2 --name lab8
+```
+
+3. Within `k8s/frontend.yaml`, change the `Deployment` portion's `container` `image` from `lab8-frontend:latest` to `lab8-frontend:v2`
+4. Now apply the rollout. Kind will create a new frontend pod and replace the old one.
+
+```bash
+kubectl --context kind-lab8 apply -f k8s/frontend.yaml
+kubectl --context kind-lab8 rollout status deployment/frontend --timeout=120s
+kubectl --context kind-lab8 get pods -l app=frontend
+```
+
+5. Now restart the port-forward connection and then revisit the site.
+
+```bash
+kubectl --context kind-lab8 port-forward service/frontend 5000:5000
+```
+
+### Rollback Update (Part 9)
+
+```bash
+kubectl --context kind-lab8 rollout undo deployment/frontend
+kubectl --context kind-lab8 rollout status deployment/frontend --timeout=120s
+```
+
+Then restart the port-forward connection again and revisit the site.
+
+```bash
+kubectl --context kind-lab8 port-forward service/frontend 5000:5000
+```
+
+This is a temporary rollback, you would need to reverse all the changes made in Part 8 for this rollback to persist when restarting the cluster.
+
+## Horizontal Pod Autoscaling (HPA) (Part 11)
+
+CPU metrics (upon which to base the HPA on) must be available. Check using
+
+```bash
+kubectl --context kind-lab8 top pods
+```
+
+If you get `error: Metrics API not available`, install the Metrics Server and add the certificate workaround for Metrics Server to skip checking the HPA node's certificate.
+
+```bash
+kubectl --context kind-lab8 apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
+kubectl --context kind-lab8 patch deployment metrics-server -n kube-system --type=json -p='[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]'
+```
+
+Now apply the HPA yaml.
+
+```bash
+kubectl --context kind-lab8 apply -f k8s/worker-hpa.yaml
+```
+
+To monitor the HPA continuously:
+
+```bash
+kubectl --context kind-lab8 get hpa worker -w
+```
+
+In a separate terminal, watch the pods continuously:
+
+```bash
+kubectl --context kind-lab8 get pods -l app=worker -w
+```
+
+Now run the high-load simulation script to induce the HPA to increase the number of worker pods.
+
+```bash
+kubectl --context kind-lab8 exec -i deployment/frontend -- python - < scripts/load_test.py
 ```
 
 ## Running with Docker Compose (Part 1 of lab)

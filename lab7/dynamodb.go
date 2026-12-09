@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"lab7/vectorclock"
 )
 
 //coordinator handles looking at temp node (sloppy quorum and hinted handoff) to get info back to revived node, the node itself won't know
@@ -73,6 +75,20 @@ type GetArgs struct {
 
 type GetReply struct {
 	Value string
+}
+
+type GetAllArgs struct {
+}
+
+type GetAllReply struct {
+	Store vectorclock.Store
+}
+
+type ClientGetAllArgs struct {
+}
+
+type ClientGetAllReply struct {
+	Stores map[int]vectorclock.Store
 }
 
 type CliArgs struct {
@@ -289,6 +305,21 @@ func (node *Node) Put(req *PutArgs, reply *PutReply) error {
 	return nil
 }
 
+func (node *Node) GetAll(req *ClientGetAllArgs, reply *ClientGetAllReply) error {
+	reply.Stores = make(map[int]vectorclock.Store)
+	for i := range node.totalNodes {
+		nodeReq := new(GetAllArgs)
+		nodeReply := new(GetAllReply)
+		err := node.peers[i].Call("KV.GetAll", nodeReq, nodeReply)
+		if err != nil {
+			fmt.Printf("Error: Node '%d' not available!", i)
+			continue
+		}
+		reply.Stores[i] = nodeReply.Store
+	}
+	return nil
+}
+
 //
 // Server
 //
@@ -297,7 +328,7 @@ func (node *Node) Put(req *PutArgs, reply *PutReply) error {
 type KV struct {
 	mu     sync.Mutex
 	nodeId int
-	store  *Store
+	store  *vectorclock.Store
 }
 
 func (kv *KV) Get(args *GetArgs, reply *GetReply) error {
@@ -324,11 +355,20 @@ func (kv *KV) Put(args *PutArgs, reply *PutReply) error {
 	return nil
 }
 
+func (kv *KV) GetAll(args *GetAllArgs, reply *GetAllReply) error {
+	kv.mu.Lock()
+	defer kv.mu.Unlock()
+
+	reply.Store = *kv.store
+
+	return nil
+}
+ 
 func main() {
 	args := ParseArgs()
 	node := initNode(args)
 	kv := new(KV)
-	kv.store = NewStore()
+	kv.store = vectorclock.NewStore()
 	kv.nodeId = args.id
 
 	rpc.Register(node) // register node with `rpc.DefaultServer`

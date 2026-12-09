@@ -1,5 +1,13 @@
 # Lab 7 - DynamoDB
 
+## Requirements
+
+This implementation uses a pre-existing Merkle tree library that is not built-in and must be added.
+
+```bash
+go get github.com/cbergoon/merkletree
+```
+
 ## Usage with RPC Setup
 
 cd into the lab7 directory
@@ -9,6 +17,7 @@ cd lab7
 ```
 
 To start all the server nodes simulataneously as individual processes, use the following, with <N> being the total number of server nodes.
+
 #### Note: Minimum of 3 server nodes required, ideally test with 5
 
 ```sh

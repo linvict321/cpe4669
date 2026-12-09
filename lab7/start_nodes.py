@@ -29,7 +29,8 @@ def main():
     ).resolve()
     subprocess.run(
         ["go", "build", "-o", str(executable),
-         "dynamodb.go", "vectorClock.go", "merkletree.go", "consistentHash.go"],
+         "."],
+        cwd=Path(__file__).resolve().parent,
         check=True,
     )
 
@@ -44,6 +45,7 @@ def main():
         for process in processes:
             process.wait()
 
+    # kill all server nodes by interrupting the terminal this is running on
     except KeyboardInterrupt:
         pass
     finally:
