@@ -54,6 +54,7 @@ type Node struct {
 	membership     map[int]Membership //membership table
 	consistentHash *ConsistentHash
 	neighbors	[2]int //two randomly assigned neighbors per node
+	tempFailure bool //for temp failure, to bypass runAfter funcs when sleeping
 	mu 			sync.Mutex //mutex lock so two neighbors don't call combineTables at once
 }
 
@@ -179,6 +180,13 @@ func (node *Node) incrementHb() {
 
 //from lab5, slightly modified for GossipArgs
 func (node *Node) CombineTables(incoming GossipArgs, reply *GossipReply) error {
+	node.mu.Lock()
+	defer node.mu.Unlock()
+	//do i check for node.tempFailure here? in case it's just recieved RPC but also just temporarily went down?
+	if(node.tempFailure){
+		return fmt.Errorf("Node %d is temporarily down\n", node.id)
+	}
+
 	for id, receiving := range incoming.Members { //iterate through node ids in membership table
 		old, exists := node.membership[id] //check if have node in membership table
 		if exists {
@@ -195,8 +203,6 @@ func (node *Node) CombineTables(incoming GossipArgs, reply *GossipReply) error {
 	return nil
 }
 
-//gossip round func to send to two random neighbors (if same as last lab)
-
 // actual gossipRPC function to connect to the client and send
 func (node *Node) GossipRPC(peerId int, args GossipArgs, reply *GossipReply) {
 	peers, exist := node.peers[peerId] //adding this b/c when have no client connection & peers not setup, is nil and segfaults
@@ -205,16 +211,18 @@ func (node *Node) GossipRPC(peerId int, args GossipArgs, reply *GossipReply) {
 		return
 	}
 
-	//call CombineTables function immediately, but might want to add mutex lock for when two neighbors want to 
-	node.mu.Lock()
+	//call CombineTables function immediately, but might want to add mutex lock for when two neighbors sending at once
+	//moved to CombineTables
 	if err := node.peers[peerId].Call("Node.CombineTables", args, reply); err != nil {
-		fmt.Println("Error: Node.CombineTables()", err) 
+		//RPC connection is shutting down for some reason, adding node names to debug
+		fmt.Printf("Error: RPC Connection from Node %d to Node %d failed Node.CombineTables(): %v\n", node.id, peerId, err) 
 	}
-	node.mu.Unlock()
 }
 
 // checkFailures() from lab5 should be pretty similar
 func (node *Node) CheckFailures() {
+	node.mu.Lock() //need to lock all instances of accessing membership table cuz always updating
+	defer node.mu.Unlock()
 	for nodeId, member := range node.membership {
 		curTime := float64(time.Now().UnixNano()) / float64(time.Second)
 			if nodeId == node.id {
@@ -222,6 +230,7 @@ func (node *Node) CheckFailures() {
 			}
 			if member.Alive && (curTime - member.Time ) > failTime {
 				member.Alive = false
+				node.membership[nodeId] = member //b/c struct is copy so have to set oops
 			}
 	}
 }
@@ -332,7 +341,7 @@ func main() {
 	wg.Go(func() {
 		err := http.ListenAndServe(addr, nil)
 		if err != nil {
-			log.Fatalf("Node %d listen error: %v", node.id, err)
+			log.Fatalf("Node %d listen error: %v", node.id, err) //fix this later in case node goes down have to do perm failure solution
 		}
 	})
 	time.Sleep(time.Second)
@@ -375,29 +384,32 @@ func main() {
 //from lab5, slightly tweaked variable names, and made node func
 func (node *Node) runAfterX() {
 	//increment heartbeat every x seconds
-	node.incrementHb()
-	//fmt.Printf("Node %d: heartbeat incremented to %d\n", id, node.Hbcounter) //commented out for cleaner debugging screen
-
+	//add if tempfail then just time.AfterFunc, and don't increment
+	node.mu.Lock() //so doesn't update during CombineTables or something, consistency
+	defer node.mu.Unlock()
+	if(!node.tempFailure){
+		node.incrementHb()
+	}
 	//reschedule for next x seconds
 	time.AfterFunc(time.Second*X_TIME, node.runAfterX)
 }
 
-//from lab5, slightly tweaked variable names, and made node func
+//gossip round func to send to two random neighbors (is same as lab 5)
 func (node *Node) runAfterY() {
 	//every y seconds each node sends its current heartbeat/membership table to its 2 neighbors
+	if(node.tempFailure){ //don't do any gossip and reschedule for temp failure
+		time.AfterFunc(time.Second*Y_TIME, func() { node.runAfterY() })
+		return
+	}
 	//a node receives a table and updates it local info
-
+	//node.neighbors = node.InitializeNeighbors() //if we want more consistent gossip, not just half baked lab4 implementation lol
 	args := GossipArgs {node.membership}
 	reply := GossipReply {}
 	//send our table to 2 neighbors
 	for _, nID := range node.neighbors {
-		//sendMessage(server, nID, **membership)
 		node.GossipRPC(nID, args, &reply)
 	}
 
-	//read and merge incoming gossip, with new functionality RPC cals CombineTables directly so i don't think we need any of this
-	//newMembership := readMessages(server, id)
-	//node.CombineTables(newMembership, &reply)
 	node.printMembership()
 	node.CheckFailures()
 
@@ -405,21 +417,31 @@ func (node *Node) runAfterY() {
 	time.AfterFunc(time.Second*Y_TIME, func() { node.runAfterY() })
 }
 
-//from lab5, slightly tweaked variable names, and made node func
+//temporary failure func
 func (node *Node) runAfterZ() {
-	//simulate one node failing every z secs
-	self_membership := node.membership[node.id] //can't modify cuz returns copy of struct
-	self_membership.Alive = false
-	node.membership[node.id] = self_membership //set to modified copy
+	node.tempFailure = true
 	fmt.Printf("Node %d died.\n", node.id)
-	time.Sleep(time.Duration(9) * time.Second) //is this enough time?
+	time.Sleep(time.Duration(12) * time.Second) //is this enough time?
+	//time.AfterFunc(time.Second*Z_TIME, func() { node.runAfterZ() }) //do we want to reschedule temp fail?
 	//just sleep the node longer then the fail time
+	node.tempFailure = false
+	fmt.Printf("Node %d revived.\n", node.id)
+
+}
+
+//added permanent failure func
+func (node *Node) permanentFailure() {
+	//simulate node permanently failing by exiting
+	fmt.Printf("Node %d died.\n", node.id)
+	os.Exit(1)
 }
 
 //from lab5, slightly tweaked variable names, and made node func
 func (node *Node) printMembership() {
 	members := node.membership
-	fmt.Printf("<<<<<MEMBERSHIP TABLE>>>>>\n")
+	node.mu.Lock() //nodes are printing in between each others membership tables, will this slow down tho?
+	defer node.mu.Unlock()
+	fmt.Printf("<<<<<NODE %d MEMBERSHIP TABLE>>>>>\n", node.id)
 	for _, val := range members {
 		status := "is Alive"
 		if !val.Alive {
