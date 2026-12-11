@@ -49,7 +49,7 @@ func main() {
 	}
 	defer client.Close()
 
-	fmt.Printf("Connected to %s. Commands: put <key> <value>, get <key>, getAll, quit\n", *serverAddr)
+	fmt.Printf("Connected to %s. Commands: put <key> <value>, get <key>, getAll, sleep <node_id>, wake <node_id>, quit\n", *serverAddr)
 	scanner := bufio.NewScanner(os.Stdin)
 	for fmt.Print("> "); scanner.Scan(); fmt.Print("> ") {
 		fields := strings.Fields(scanner.Text())
