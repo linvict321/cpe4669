@@ -95,6 +95,8 @@ func main() {
 						fmt.Printf("    Version %d:\n", i)
 						fmt.Printf("      Value: %q\n", version.Value)
 						fmt.Printf("      Clock: %v\n", version.Clock)
+						fmt.Printf("      TempHint: %d\n", version.TempHint)
+						fmt.Printf("      Coordinator: %d\n", version.Coordinator)
 					}
 				}
 			}
