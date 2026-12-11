@@ -32,15 +32,25 @@ const (
 	Y_TIME    = 2 //send membership table every y seconds
 	//time for node to fail, from slides log(N) = log(8) = 3
 )
-var failTime = float64(3 * Y_TIME)
-var Z_TIME = CrashTime()
+var tempFailTime = float64(3 * Y_TIME) //for checking if a node is temporarily dead (potentiallly perm)
+var permFailTime = float64(5* Y_TIME) //for checking if node perm dead
+var Z_TIME = CrashTime() //for node to temporarily die after Z_time
+
+//status states: Alive, TempFail, and PermFail, for combineTables to check
+type NodeState int
+const (
+	Alive NodeState = iota
+	TempFail
+	PermFail
+)
 
 // gossip/membership protocol structs, they need to be uppercase omg
 type Membership struct {
 	Id      int
 	HbCount int64
 	Time    float64
-	Alive   bool
+	//if want to check perm and temp failure in combinetables need to add status to membership struct
+	Status NodeState
 }
 
 type GossipArgs struct { //sending request
@@ -48,6 +58,8 @@ type GossipArgs struct { //sending request
 }
 
 type GossipReply struct { //leave empty
+	Dead []int; //gossip rpc will return reply w/these lists, after checking if node took too long (perm dead), or if used to be tempfail and is now alive
+	Revived []int; //max dead nodes can be 4, if you're alive and 5 nodes
 }
 
 type Node struct {
@@ -144,11 +156,10 @@ func initNode(args CliArgs) *Node { // Go garbage collector means don't need to 
 	node.totalNodes = args.N
 	node.peers = make(map[int]*rpc.Client, args.N)
 
-	//should we just combine the Membership struct into the Node struct, and then node.membership = make(map[int]Node, args.N)
-	//so that the membership table is actually a table of nodes with id indexes, but rn its table of Membership structs with id indexes
+	//table of Membership structs with id indexes
 	node.membership = make(map[int]Membership, args.N)
 	node.membership[node.id] = Membership{ //init self membership
-		Id: node.id, HbCount: 0, Time: time, Alive: true,
+		Id: node.id, HbCount: 0, Time: time, Status: Alive,
 	}
 
 	//rand returns array int[2] of both neighbors ids
@@ -182,7 +193,7 @@ func RandInt(totNodes int) int {
 	return rand.Intn(totNodes)
 }
 
-//figure out rand stuff later i dont gaf
+//figure out rand stuff later idk
 func (node *Node) InitializeNeighbors() [2]int {
 	neighbor1 := RandInt(node.totalNodes)
 	for neighbor1 == node.id {
@@ -200,7 +211,7 @@ func (node *Node) incrementHb() {
 	self := node.membership[node.id]
 	self.HbCount++
 	self.Time = float64(time.Now().UnixNano()) / float64(time.Second)
-	self.Alive = true
+	self.Status = Alive
 	node.membership[node.id] = self
 }
 
@@ -217,11 +228,19 @@ func (node *Node) CombineTables(incoming GossipArgs, reply *GossipReply) error {
 	for id, receiving := range incoming.Members { //iterate through node ids in membership table
 		old, exists := node.membership[id] //check if have node in membership table
 		if exists {
+			if(old.Status == TempFail) && (receiving.Status == Alive){ //if revived, need to do tempfail recovery
+				//add list of id's of recovered nodes, and return in reply maybe
+				reply.Revived = append(reply.Revived, old.Id)
+			} else if(old.Status == TempFail) && (receiving.Status == PermFail){ //if dead, need to do permfail recovery
+				//add list of dead nodes, and return in reply
+				reply.Dead = append(reply.Dead, old.Id)
+			}
 			if receiving.HbCount > old.HbCount { //update membership entry
 				receiving.Time = float64(time.Now().UnixNano()) / float64(time.Second)
 				node.membership[id] = receiving
 			}
 		} else { //add to membership table
+			//do we need to checl any permfail or tempfail if doesn't exist in current node membership table yet?
 			receiving.Time = float64(time.Now().UnixNano()) / float64(time.Second)
 			node.membership[id] = receiving
 		}
@@ -255,11 +274,13 @@ func (node *Node) CheckFailures() {
 			if nodeId == node.id {
 				continue
 			}
-			if member.Alive && (curTime - member.Time ) > failTime { //change failtime for permFailTime
-				member.Alive = false
+			if(member.Status == Alive) && (curTime - member.Time ) > permFailTime{ //setting to perm dead
+				member.Status = PermFail
 				node.membership[nodeId] = member //b/c struct is copy so have to set oops
-			} //make another else if for a tempFailTime
-			//add bool to membership for permFail
+			} else if (member.Status == Alive) && (curTime - member.Time ) > tempFailTime{ //setting to temp dead before perm dead
+				member.Status = TempFail
+				node.membership[nodeId] = member //b/c struct is copy so have to set oops
+			}
 	}
 }
 
@@ -489,7 +510,6 @@ func main() {
 	}
 	time.Sleep(time.Duration(3) * time.Second)
 
-	//do we do time.AfterFunc() stuff to call gossip funcs? like from lab5 or do we want a better way
 	wg.Add(1)
 	time.AfterFunc(time.Second*X_TIME, func() { node.runAfterX() })
 	time.AfterFunc(time.Second*Y_TIME, func() { node.runAfterY() })
@@ -519,17 +539,32 @@ func (node *Node) runAfterY() {
 		time.AfterFunc(time.Second*Y_TIME, func() { node.runAfterY() })
 		return
 	}
-	//a node receives a table and updates it local info
 	//node.neighbors = node.InitializeNeighbors() //if we want more consistent gossip, not just half baked lab4 implementation lol
 	args := GossipArgs {node.membership}
+	//do we have to init list of dead and revived nodes?? for recieving back
 	reply := GossipReply {}
 	//send our table to 2 neighbors
 	for _, nID := range node.neighbors {
 		node.GossipRPC(nID, args, &reply)
 	}
 
-	//check gossipRPC reply to see flag for revived (temp fail to alive)
-	//check gossipRPC reply to see if there's a flag for permanent failure, and call merkle tree
+	//note: in temp fail function have to iterate through store and see if any of the KV data has a hint (not -1)
+	// if(reply.Revived != [4]int{}){ //if perm dead list isn't empty/all 0's
+	// 	//for everything in list need to call temp failure func
+	// 	for idx, id := range reply.Revived {
+	// 		//call tempFailRecovery(id, and other stuff idk)
+	// 		idx++ //temp so no warnings
+	// 		id++
+	// 	}
+	// }
+	// if(reply.Dead != [4]int{}){ //if perm dead list isn't empty/all 0's
+	// 	//for everything in list call perm failure func
+	// 	for idx, id := range reply.Dead {
+	// 		//call tempFailRecovery(id, and other stuff idk)
+	// 		idx++ //temp so no warnings
+	// 		id++
+	// 	}
+	// }
 	node.printMembership()
 	node.CheckFailures()
 
@@ -564,7 +599,7 @@ func (node *Node) printMembership() {
 	fmt.Printf("<<<<<NODE %d MEMBERSHIP TABLE>>>>>\n", node.id)
 	for _, val := range members {
 		status := "is Alive"
-		if !val.Alive {
+		if !(val.Status == Alive) {
 			status = "is Dead"
 		}
 		fmt.Printf("Node %d has hb %d, time %.1f and %s\n", val.Id, val.HbCount, val.Time, status)
