@@ -481,9 +481,12 @@ func (node *Node) tempFailureRecovery(failedId int){
 				hintHandoff := ver.TempHint
 				if(hintHandoff != -1){
 					req := PutArgs{Key: key, Value: node.kv.store.Data[key][idx].Value}
+					reply := PutReply{}
+					node.kv.Put(&req, &reply)
 					//rpc call KV.Put()
-					//delete from own
-					node.kv.store.Data[key][idx].TempHint = -1 //this just getting rid of hint how to delete?
+					//can't delete immediately cuz still looping through lol, so save to delete after
+					node.kv.store.Data = 
+					//delete(node.kv.store.Data[idx], key) //this just getting rid of hint how to delete?
 
 				}
 			}
@@ -596,7 +599,7 @@ func (node *Node) runAfterY() {
 			died = died
 		}
 	}
-	
+
 	node.printMembership()
 	node.CheckFailures()
 
