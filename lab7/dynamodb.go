@@ -58,8 +58,8 @@ type GossipArgs struct { //sending request
 }
 
 type GossipReply struct { //leave empty
-	Dead []int; //gossip rpc will return reply w/these lists, after checking if node took too long (perm dead), or if used to be tempfail and is now alive
-	Revived []int; //max dead nodes can be 4, if you're alive and 5 nodes
+	Dead [5]int; //gossip rpc will return reply w/these lists, after checking if node took too long (perm dead), or if used to be tempfail and is now alive
+	Revived [5]int; //max dead nodes can be 4, but need 5 for indexing
 }
 
 type Node struct {
@@ -230,10 +230,10 @@ func (node *Node) CombineTables(incoming GossipArgs, reply *GossipReply) error {
 		if exists {
 			if(old.Status == TempFail) && (receiving.Status == Alive){ //if revived, need to do tempfail recovery
 				//add list of id's of recovered nodes, and return in reply maybe
-				reply.Revived = append(reply.Revived, old.Id)
+				reply.Revived[old.Id - 1] = 1
 			} else if(old.Status == TempFail) && (receiving.Status == PermFail){ //if dead, need to do permfail recovery
 				//add list of dead nodes, and return in reply
-				reply.Dead = append(reply.Dead, old.Id)
+				reply.Dead[old.Id - 1] = 1
 			}
 			if receiving.HbCount > old.HbCount { //update membership entry
 				receiving.Time = float64(time.Now().UnixNano()) / float64(time.Second)
@@ -279,7 +279,7 @@ func (node *Node) CheckFailures() {
 				node.membership[nodeId] = member //b/c struct is copy so have to set oops
 			} else if (member.Status == Alive) && (curTime - member.Time ) > tempFailTime{ //setting to temp dead before perm dead
 				member.Status = TempFail
-				node.membership[nodeId] = member //b/c struct is copy so have to set oops
+				node.membership[nodeId] = member
 			}
 	}
 }
@@ -477,6 +477,30 @@ func (kv *KV) WriteStoreToLog() error {
 	return nil
 }
 
+//
+// Failure Recovery
+//
+
+func (node *Node) tempFailureRecovery(failedId int){
+	//check this node store, loop through to see if any data has hint field (not -1), if not just return
+		//if data has hint field (id to send to) call KV.Put() to the node
+		for key, versions := range node.kv.store.Data{
+			for idx, ver := range versions{ //have to check each version? :(
+				hintHandoff := ver.TempHint
+				if(hintHandoff != -1){
+					req := PutArgs{Key: key, Value: node.kv.store.Data[key][idx].Value}
+					//rpc call KV.Put()
+					//delete from own
+					node.kv.store.Data[key][idx].TempHint = -1 //this just getting rid of hint how to delete?
+
+				}
+			}
+		}
+}
+
+//
+// Node Funcs
+//
 func main() {
 	args := ParseArgs()
 	node := initNode(args)
@@ -564,22 +588,23 @@ func (node *Node) runAfterY() {
 	}
 
 	//note: in temp fail function have to iterate through store and see if any of the KV data has a hint (not -1)
-	// if(reply.Revived != [4]int{}){ //if perm dead list isn't empty/all 0's
-	// 	//for everything in list need to call temp failure func
-	// 	for idx, id := range reply.Revived {
-	// 		//call tempFailRecovery(id, and other stuff idk)
-	// 		idx++ //temp so no warnings
-	// 		id++
-	// 	}
-	// }
-	// if(reply.Dead != [4]int{}){ //if perm dead list isn't empty/all 0's
-	// 	//for everything in list call perm failure func
-	// 	for idx, id := range reply.Dead {
-	// 		//call tempFailRecovery(id, and other stuff idk)
-	// 		idx++ //temp so no warnings
-	// 		id++
-	// 	}
-	// }
+	if(reply.Revived != [5]int{}){ //if perm dead list isn't empty/all 0's
+		//for everything in list need to call temp failure func
+		for idx, recovered := range reply.Revived {
+			if(recovered == 1){
+				node.tempFailureRecovery(idx)
+			}
+		}
+	}
+	if(reply.Dead != [5]int{}){ //if perm dead list isn't empty/all 0's
+		//for everything in list call perm failure func
+		for idx, died := range reply.Dead {
+			//call permFailRecovery(id, and other stuff idk)
+			idx++ //temp so no warnings
+			died = died
+		}
+	}
+	
 	node.printMembership()
 	node.CheckFailures()
 
