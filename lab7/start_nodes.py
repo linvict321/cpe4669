@@ -34,6 +34,11 @@ def main():
         check=True,
     )
 
+    # reset all the logs
+    log_dir = Path("logs")
+    for log in log_dir.iterdir():
+        log.unlink()
+
     processes = []
     try:
         for i in range(args.N):
