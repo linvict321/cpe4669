@@ -64,9 +64,16 @@ type Node struct {
 }
 
 // Common RPC request/reply definitions
+type ClientPutArgs struct {
+	Key   string
+	Value string
+}
+
 type PutArgs struct {
 	Key   string
 	Value string
+	TempHint int
+	Coordinator int
 }
 
 type PutReply struct {
@@ -280,12 +287,21 @@ func (node *Node) Get(req *GetArgs, reply *GetReply) error {
 	return nil
 }
 
-func (node *Node) Put(req *PutArgs, reply *PutReply) error {
+func (node *Node) Put(req *ClientPutArgs, reply *PutReply) error {
 	c := node.consistentHash // for brevity
 	node_id_for_key, err := c.Get(req.Key)
 	//check node.membershiplist[node_id_for_key].tempFailure ?
+	if node.membership[node_id_for_key].Status == TempFail {
+		continue
+	}
 
-	err = node.peers[node_id_for_key].Call("KV.Put", req, reply)
+	kvReq := PutArgs{
+		Key: req.Key,
+		Value: req.Value,
+		TempHint: -1,
+		Coordinator: node_id_for_key,
+	}
+	err = node.peers[node_id_for_key].Call("KV.Put", &kvReq, reply)
 	if err != nil {
 		log.Fatal("error:", err)
 	}
@@ -328,6 +344,28 @@ func (node *Node) GetAll(req *ClientGetAllArgs, reply *ClientGetAllReply) error 
 		}
 		reply.Stores[i] = nodeReply.Store
 	}
+	return nil
+}
+
+// for every key in dead node's store, calls KV.Put for the new physical replica node that's next
+// on the consistent hashing so each key gets back up to 3 physical replicas
+func (node *Node) CoordinatePermFailureRecovery(permFailedNodeId int) error {
+	logPath := filepath.Join("logs", fmt.Sprintf("node_%d.json", permFailedNodeId))
+
+	byteData, err := os.ReadFile(logPath)
+	if err != nil {
+		return err
+	}
+	var failedStore vectorclock.Store
+	err = json.Unmarshal(byteData, &failedStore)
+	if err != nil {
+		return err
+	}
+
+	for key, version := range failedStore.Data {
+
+	}
+
 	return nil
 }
 
