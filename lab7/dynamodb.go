@@ -634,7 +634,8 @@ func (node *Node) runAfterY() {
 		}
 	}
 
-	node.CheckFailures()
+	node.CheckFailures() //perhaps should be doing temo failure recovery after checkfailures too??
+	//b/c checkfailures changes some status to permFail or permFail??
 	node.printMembership()
 
 	//reschedule for next y secs
