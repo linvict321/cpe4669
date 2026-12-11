@@ -203,6 +203,7 @@ func (node *Node) CombineTables(incoming GossipArgs, reply *GossipReply) error {
 		return fmt.Errorf("Node %d is temporarily down\n", node.id)
 	}
 
+	//check for each node in membership table, if current membership node is temp failure, but incoming membership node is permanent, then call merkle tree stuff
 	for id, receiving := range incoming.Members { //iterate through node ids in membership table
 		old, exists := node.membership[id] //check if have node in membership table
 		if exists {
@@ -244,10 +245,11 @@ func (node *Node) CheckFailures() {
 			if nodeId == node.id {
 				continue
 			}
-			if member.Alive && (curTime - member.Time ) > failTime {
+			if member.Alive && (curTime - member.Time ) > failTime { //change failtime for permFailTime
 				member.Alive = false
 				node.membership[nodeId] = member //b/c struct is copy so have to set oops
-			}
+			} //make another else if for a tempFailTime
+			//add bool to membership for permFail
 	}
 }
 
@@ -263,10 +265,11 @@ func (node *Node) PrintMsg(msg string) {
 // TODO: add code that gets the key's value from the next replica node if the coordinator node is failed
 func (node *Node) Get(req *GetArgs, reply *GetReply) error {
 	node_id_with_key, err := node.consistentHash.Get(req.Key)
+	//check node.membershiplist[node_id_for_key].tempFailure ?
 	if err != nil {
 		return fmt.Errorf("Key '%s' not found!", req.Key)
 	}
-
+	//add code to search for next physical node and grab the data that mightve been temporarily put int from sloppy quorum
 	err = node.peers[node_id_with_key].Call("KV.Get", req, reply)
 	if err != nil {
 		return fmt.Errorf("Key '%s' not found!", req.Key)
@@ -277,6 +280,7 @@ func (node *Node) Get(req *GetArgs, reply *GetReply) error {
 func (node *Node) Put(req *PutArgs, reply *PutReply) error {
 	c := node.consistentHash // for brevity
 	node_id_for_key, err := c.Get(req.Key)
+	//check node.membershiplist[node_id_for_key].tempFailure ?
 
 	err = node.peers[node_id_for_key].Call("KV.Put", req, reply)
 	if err != nil {
@@ -298,7 +302,7 @@ func (node *Node) Put(req *PutArgs, reply *PutReply) error {
 			idx = (idx + 1) % len(c.hashSortedKeys)
 		}
 		replicaNodeId, _ := c.circleRing[c.hashSortedKeys[idx]]
-		err = node.peers[replicaNodeId].Call("KV.Put", req, reply)
+		err = node.peers[replicaNodeId].Call("KV.Put", req, reply) //wanna add temporary failure stuff for put and get requests
 		if err != nil {
 			log.Fatal("error:", err)
 		}
@@ -306,6 +310,8 @@ func (node *Node) Put(req *PutArgs, reply *PutReply) error {
 
 	return nil
 }
+
+//master node
 
 func (node *Node) GetAll(req *ClientGetAllArgs, reply *ClientGetAllReply) error {
 	reply.Stores = make(map[int]vectorclock.Store)
@@ -333,6 +339,7 @@ type KV struct {
 	store  *vectorclock.Store
 }
 
+//if versions are different, then can't return anyting "system is down"
 func (kv *KV) Get(args *GetArgs, reply *GetReply) error {
 	kv.mu.Lock()
 	defer kv.mu.Unlock()
@@ -347,9 +354,13 @@ func (kv *KV) Get(args *GetArgs, reply *GetReply) error {
 	return nil
 }
 
+//TODO: have to make a log for each node (5 logs), upon recieving put requests
+//node that handles sloppy quorum (chosen) and dead node, does merkle tree
+//if coordinator node fails, 
 func (kv *KV) Put(args *PutArgs, reply *PutReply) error {
 	kv.mu.Lock()
 	defer kv.mu.Unlock()
+	//node chosen in sloppy quoroum will call put() to give back to revived node
 
 	//TODO: how to input the vector clock for this object?
 	kv.store.PutVersion(args.Key, args.Value, nil)
@@ -452,6 +463,8 @@ func (node *Node) runAfterY() {
 		node.GossipRPC(nID, args, &reply)
 	}
 
+	//check gossipRPC reply to see flag for revived (temp fail to alive)
+	//check gossipRPC reply to see if there's a flag for permanent failure, and call merkle tree
 	node.printMembership()
 	node.CheckFailures()
 
