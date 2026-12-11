@@ -14,6 +14,8 @@ import (
 
 	// "slices"
 	// "sort"
+	"encoding/json"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"time"
@@ -364,6 +366,12 @@ func (kv *KV) Put(args *PutArgs, reply *PutReply) error {
 
 	//TODO: how to input the vector clock for this object?
 	kv.store.PutVersion(args.Key, args.Value, nil)
+
+	err := kv.WriteStoreToLog()
+	if err != nil {
+		fmt.Println("[ NODE", kv.nodeId, "] -", "ERROR writing log when attempting to put", args.Key, ":", args.Value)
+	}
+
 	fmt.Println("[ NODE", kv.nodeId, "] -", "put", args.Key, ":", args.Value)
 	return nil
 }
@@ -376,7 +384,24 @@ func (kv *KV) GetAll(args *GetAllArgs, reply *GetAllReply) error {
 
 	return nil
 }
- 
+
+func (kv *KV) WriteStoreToLog() error {
+	dir := "logs"
+
+	data, err := json.MarshalIndent(kv.store, "", "  ")
+	if err != nil {
+		return err
+	}
+
+	path := filepath.Join(dir, fmt.Sprintf("node_%d.json", kv.nodeId))
+	err = os.WriteFile(path, data, 0644)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
 func main() {
 	args := ParseArgs()
 	node := initNode(args)
