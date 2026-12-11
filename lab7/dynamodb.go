@@ -685,6 +685,9 @@ func (node *Node) CoordinateWakeNode(args *SleepArgs, reply *SleepReply) error {
 func (node *Node) WakeNode(args *SleepArgs, reply *SleepReply) error {
 	node.mu.Lock()
 	node.tempFailure = false
+	self := node.membership[node.id]
+	self.Status = Alive
+	node.membership[node.id] = self
 	node.mu.Unlock()
 	fmt.Printf("Node %d awoken.\n", node.id)
 
