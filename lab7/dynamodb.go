@@ -14,6 +14,8 @@ import (
 
 	// "slices"
 	// "sort"
+	"encoding/json"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"time"
@@ -70,6 +72,7 @@ type Node struct {
 	neighbors	[2]int //two randomly assigned neighbors per node
 	tempFailure bool //for temp failure, to bypass runAfter funcs when sleeping
 	mu 			sync.Mutex //mutex lock so two neighbors don't call combineTables at once
+	kv			*KV
 }
 
 // Common RPC request/reply definitions
@@ -279,9 +282,11 @@ func (node *Node) PrintMsg(msg string) {
 }
 
 //
-// Client
+// Coordinator
 //
 
+// TODO: add alive check using the membership.
+// TODO: add code that gets the key's value from the next replica node if the coordinator node is failed
 func (node *Node) Get(req *GetArgs, reply *GetReply) error {
 	node_id_with_key, err := node.consistentHash.Get(req.Key)
 	//check node.membershiplist[node_id_for_key].tempFailure ?
@@ -383,6 +388,12 @@ func (kv *KV) Put(args *PutArgs, reply *PutReply) error {
 
 	//TODO: how to input the vector clock for this object?
 	kv.store.PutVersion(args.Key, args.Value, nil)
+
+	err := kv.WriteStoreToLog()
+	if err != nil {
+		fmt.Println("[ NODE", kv.nodeId, "] -", "ERROR writing log when attempting to put", args.Key, ":", args.Value)
+	}
+
 	fmt.Println("[ NODE", kv.nodeId, "] -", "put", args.Key, ":", args.Value)
 	return nil
 }
@@ -395,13 +406,31 @@ func (kv *KV) GetAll(args *GetAllArgs, reply *GetAllReply) error {
 
 	return nil
 }
- 
+
+func (kv *KV) WriteStoreToLog() error {
+	dir := "logs"
+
+	data, err := json.MarshalIndent(kv.store, "", "  ")
+	if err != nil {
+		return err
+	}
+
+	path := filepath.Join(dir, fmt.Sprintf("node_%d.json", kv.nodeId))
+	err = os.WriteFile(path, data, 0644)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
 func main() {
 	args := ParseArgs()
 	node := initNode(args)
 	kv := new(KV)
 	kv.store = vectorclock.NewStore()
 	kv.nodeId = args.id
+	node.kv = kv
 
 	rpc.Register(node) // register node with `rpc.DefaultServer`
 	rpc.Register(kv)

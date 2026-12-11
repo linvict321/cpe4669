@@ -69,6 +69,8 @@ func(vc VectorClock) Merge(other VectorClock) VectorClock {
 type Version struct {
 	Value string
 	Clock VectorClock
+	TempHint int // stores the nodeID of the temporarily failed node that, else -1 if normal
+	Coordinator int // stores the nodeID of the coordinator of this 
 }
 
 type Store struct {
