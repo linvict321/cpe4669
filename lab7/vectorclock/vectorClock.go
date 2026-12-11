@@ -82,10 +82,10 @@ func NewStore() *Store {
 }
 
 //stores a value if it's new, rejects it if stale, keeps it if concurrent
-func(s *Store) PutVersion(key string, value string, clock VectorClock) bool {
+func(s *Store) PutVersion(key string, value string, tempHint int, coordinator int, clock VectorClock) bool {
 	siblings := s.Data[key]
 	if len(siblings) == 0 {
-		s.Data[key] = []Version{{Value: value, Clock: clock}}
+		s.Data[key] = []Version{{Value: value, Clock: clock, TempHint: tempHint, Coordinator: coordinator}}
 		return true
 	}
 
@@ -105,7 +105,7 @@ func(s *Store) PutVersion(key string, value string, clock VectorClock) bool {
 	if stale {
 		return false
 	}
-	kept = append(kept, Version{Value: value, Clock: clock})
+	kept = append(kept, Version{Value: value, Clock: clock, TempHint: tempHint, Coordinator: coordinator})
 	s.Data[key] = kept
 	return true
 }

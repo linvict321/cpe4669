@@ -335,8 +335,12 @@ func (node *Node) Put(req *ClientPutArgs, reply *PutReply) error {
 		node.mu.Lock()
 		if node.membership[candidatePhysNodeID].Status == TempFail {
 			tempFailHint = candidatePhysNodeID
+			idx = (idx + 1) % len(c.hashSortedKeys)
+			node.mu.Unlock()
 			continue
 		} else if node.membership[candidatePhysNodeID].Status == PermFail {
+			idx = (idx + 1) % len(c.hashSortedKeys)
+			node.mu.Unlock()
 			continue
 		}
 		node.mu.Unlock()
@@ -440,14 +444,14 @@ func (kv *KV) Put(args *PutArgs, reply *PutReply) error {
 	//node chosen in sloppy quoroum will call put() to give back to revived node
 
 	//TODO: how to input the vector clock for this object?
-	kv.store.PutVersion(args.Key, args.Value, nil)
+	kv.store.PutVersion(args.Key, args.Value, args.TempHint, args.Coordinator, nil)
 
 	err := kv.WriteStoreToLog()
 	if err != nil {
 		fmt.Println("[ NODE", kv.nodeId, "] -", "ERROR writing log when attempting to put", args.Key, ":", args.Value)
 	}
 
-	fmt.Println("[ NODE", kv.nodeId, "] -", "put", args.Key, ":", args.Value)
+	fmt.Println("[ NODE", kv.nodeId, "] -", "put", args.Key, ":", args.Value, "- TempHint:", args.TempHint, "- Coordinator:", args.Coordinator)
 	return nil
 }
 
