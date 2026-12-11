@@ -643,7 +643,7 @@ func (node *Node) runAfterY() {
 
 //temporary failure func
 func (node *Node) runAfterZ() {
-	if node.id == 2 {
+	if node.id == -1 { // band-aid patch to make sure no node uses this
 		node.mu.Lock()
 		node.tempFailure = true
 		node.mu.Unlock()
@@ -654,7 +654,39 @@ func (node *Node) runAfterZ() {
 		node.tempFailure = false
 		fmt.Printf("Node %d revived.\n", node.id)
 	}
+}
 
+type SleepArgs struct {
+	NodeIdToSleep int
+}
+
+type SleepReply struct {
+}
+
+func (node *Node) CoordinateSleepNode(args *SleepArgs, reply *SleepReply) error {
+	return node.peers[args.NodeIdToSleep].Call("Node.SleepNode", args, reply)
+}
+
+func (node *Node) SleepNode(args *SleepArgs, reply *SleepReply) error {
+	node.mu.Lock()
+	node.tempFailure = true
+	node.mu.Unlock()
+	fmt.Printf("Node %d slept.\n", node.id)
+	
+	return nil
+}
+
+func (node *Node) CoordinateWakeNode(args *SleepArgs, reply *SleepReply) error {
+	return node.peers[args.NodeIdToSleep].Call("Node.WakeNode", args, reply)
+}
+
+func (node *Node) WakeNode(args *SleepArgs, reply *SleepReply) error {
+	node.mu.Lock()
+	node.tempFailure = false
+	node.mu.Unlock()
+	fmt.Printf("Node %d awoken.\n", node.id)
+
+	return nil
 }
 
 //added permanent failure func
