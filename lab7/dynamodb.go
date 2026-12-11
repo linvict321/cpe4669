@@ -442,19 +442,15 @@ func (kv *KV) Put(args *PutArgs, reply *PutReply) error {
 	defer kv.mu.Unlock()
 	//node chosen in sloppy quoroum will call put() to give back to revived node
 
-	//if successfully put/appended into version list need to make sure has hint attribute
-	if kv.store.PutVersion(args.Key, args.Value, nil){
-		versionList := kv.store.Data[args.Key]
-		versionList[len(versionList) - 1].TempHint = args.TempHint
-		versionList[len(versionList) - 1].Coordinator = args.Coordinator
-	}
+	//TODO: how to input the vector clock for this object?
+	kv.store.PutVersion(args.Key, args.Value, args.TempHint, args.Coordinator, nil)
 
 	err := kv.WriteStoreToLog()
 	if err != nil {
 		fmt.Println("[ NODE", kv.nodeId, "] -", "ERROR writing log when attempting to put", args.Key, ":", args.Value)
 	}
 
-	fmt.Println("[ NODE", kv.nodeId, "] -", "put", args.Key, ":", args.Value)
+	fmt.Println("[ NODE", kv.nodeId, "] -", "put", args.Key, ":", args.Value, "- TempHint:", args.TempHint, "- Coordinator:", args.Coordinator)
 	return nil
 }
 
