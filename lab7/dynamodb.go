@@ -33,7 +33,7 @@ const (
 	//time for node to fail, from slides log(N) = log(8) = 3
 )
 var tempFailTime = float64(3 * Y_TIME) //for checking if a node is temporarily dead (potentiallly perm)
-var permFailTime = float64(10* Y_TIME) //for checking if node perm dead
+var permFailTime = float64(30* Y_TIME) //for checking if node perm dead
 var Z_TIME = CrashTime() //for node to temporarily die after Z_time
 
 //status states: Alive, TempFail, and PermFail, for combineTables to check
@@ -277,6 +277,7 @@ func (node *Node) CheckFailures() {
 			if(curTime - member.Time ) > permFailTime{ //setting to perm dead
 				member.Status = PermFail
 				node.membership[nodeId] = member //b/c struct is copy so have to set oops
+				fmt.Printf("Node %d temporarily failed\n", nodeId)
 			} else if (member.Status == Alive) && (curTime - member.Time ) > tempFailTime{ //setting to temp dead before perm dead
 				member.Status = TempFail
 				node.membership[nodeId] = member

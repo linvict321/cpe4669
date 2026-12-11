@@ -36,7 +36,7 @@ def main():
 
     # reset all the logs
     log_dir = Path("logs")
-    log_dir.mkdir()
+    log_dir.mkdir(exist_ok=True)
     for log in log_dir.iterdir():
         log.unlink()
 
