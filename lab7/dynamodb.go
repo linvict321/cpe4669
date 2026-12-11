@@ -256,9 +256,11 @@ func (node *Node) PrintMsg(msg string) {
 }
 
 //
-// Client
+// Coordinator
 //
 
+// TODO: add alive check using the membership.
+// TODO: add code that gets the key's value from the next replica node if the coordinator node is failed
 func (node *Node) Get(req *GetArgs, reply *GetReply) error {
 	node_id_with_key, err := node.consistentHash.Get(req.Key)
 	if err != nil {
