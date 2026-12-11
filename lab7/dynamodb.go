@@ -60,6 +60,7 @@ type Node struct {
 	neighbors	[2]int //two randomly assigned neighbors per node
 	tempFailure bool //for temp failure, to bypass runAfter funcs when sleeping
 	mu 			sync.Mutex //mutex lock so two neighbors don't call combineTables at once
+	kv			*KV
 }
 
 // Common RPC request/reply definitions
@@ -408,6 +409,7 @@ func main() {
 	kv := new(KV)
 	kv.store = vectorclock.NewStore()
 	kv.nodeId = args.id
+	node.kv = kv
 
 	rpc.Register(node) // register node with `rpc.DefaultServer`
 	rpc.Register(kv)
