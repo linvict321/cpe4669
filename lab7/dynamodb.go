@@ -274,7 +274,7 @@ func (node *Node) CheckFailures() {
 			if nodeId == node.id {
 				continue
 			}
-			if(member.Status == Alive) && (curTime - member.Time ) > permFailTime{ //setting to perm dead
+			if(curTime - member.Time ) > permFailTime{ //setting to perm dead
 				member.Status = PermFail
 				node.membership[nodeId] = member //b/c struct is copy so have to set oops
 			} else if (member.Status == Alive) && (curTime - member.Time ) > tempFailTime{ //setting to temp dead before perm dead
@@ -333,13 +333,16 @@ func (node *Node) Put(req *ClientPutArgs, reply *PutReply) error {
 	for len(physNodeIDsKeyPutIn) < NUM_REPLICAS {
 		candidatePhysNodeID = c.circleRing[c.hashSortedKeys[idx]]
 		node.mu.Lock()
-		if node.membership[candidatePhysNodeID].Status == TempFail {
+		nodeCandidate, exists := node.membership[candidatePhysNodeID]
+		node.mu.Unlock() //would hang when continued without unlocking so moved up here
+		if exists && nodeCandidate.Status == TempFail{
 			tempFailHint = candidatePhysNodeID
+			idx = (idx + 1) % len(c.hashSortedKeys) // % included to allow wrapping around the hash ring
 			continue
-		} else if node.membership[candidatePhysNodeID].Status == PermFail {
+		} else if exists && nodeCandidate.Status == PermFail {
+			idx = (idx + 1) % len(c.hashSortedKeys) // % included to allow wrapping around the hash ring
 			continue
 		}
-		node.mu.Unlock()
 
 		// don't add again if physNode has already has this key put in
 		if !slices.Contains(physNodeIDsKeyPutIn, candidatePhysNodeID) {
@@ -350,7 +353,7 @@ func (node *Node) Put(req *ClientPutArgs, reply *PutReply) error {
 			}
 			err := node.peers[candidatePhysNodeID].Call("KV.Put", kvReq, reply) //wanna add temporary failure stuff for put and get requests
 			if err != nil {
-				log.Fatal("error:", err)
+				return fmt.Errorf("KV.Put to node %d failed: %v", candidatePhysNodeID, err) //changed from fatal b/c closed client connection
 			}
 			physNodeIDsKeyPutIn = append(physNodeIDsKeyPutIn, candidatePhysNodeID)	
 		}
@@ -626,9 +629,9 @@ func (node *Node) runAfterY() {
 			}
 		}
 	}
-
-	node.printMembership()
+	
 	node.CheckFailures()
+	node.printMembership()
 
 	//reschedule for next y secs
 	time.AfterFunc(time.Second*Y_TIME, func() { node.runAfterY() })
