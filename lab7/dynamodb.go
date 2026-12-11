@@ -502,7 +502,7 @@ func (node *Node) tempFailureRecovery(failedId int){
 			}
 		}
 
-		for key, versions := range node.kv.store.Data{
+		for key, versions := range copyVersions{
 			for _, ver := range versions{ //have to check each version? :(
 				hintHandoff := ver.TempHint
 				if(hintHandoff != -1){
@@ -511,6 +511,7 @@ func (node *Node) tempFailureRecovery(failedId int){
 					err := node.peers[failedId].Call("KV.Put", &req, &reply) //rpc to put to revived node
 					if err != nil {
 						fmt.Printf("Handoff to node %d failed: %v\n", failedId, err)
+						continue //so don't delete handoff if failed
 					}
 					//can't delete immediately cuz still looping through??
 					delete(node.kv.store.Data, key) //delete entire key?
@@ -605,7 +606,14 @@ func (node *Node) runAfterY() {
 		return
 	}
 	//node.neighbors = node.InitializeNeighbors() //if we want more consistent gossip, not just half baked lab4 implementation lol
-	args := GossipArgs {node.membership}
+	//make copy of membership so doesn't accidentally read while getting updated
+	node.mu.Lock()
+	nodeMembership := make(map[int]Membership)
+	for id, member := range node.membership{
+		nodeMembership[id] = member
+	}
+	node.mu.Unlock()
+	args := GossipArgs {nodeMembership}
 	//do we have to init list of dead and revived nodes?? for recieving back
 	reply := GossipReply {}
 	//send our table to 2 neighbors, check both replies
@@ -629,7 +637,7 @@ func (node *Node) runAfterY() {
 			}
 		}
 	}
-	
+
 	node.CheckFailures()
 	node.printMembership()
 
