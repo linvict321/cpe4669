@@ -332,12 +332,14 @@ func (node *Node) Put(req *ClientPutArgs, reply *PutReply) error {
 	tempFailHint := -1
 	for len(physNodeIDsKeyPutIn) < NUM_REPLICAS {
 		candidatePhysNodeID = c.circleRing[c.hashSortedKeys[idx]]
+		node.mu.Lock()
 		if node.membership[candidatePhysNodeID].Status == TempFail {
 			tempFailHint = candidatePhysNodeID
 			continue
 		} else if node.membership[candidatePhysNodeID].Status == PermFail {
 			continue
 		}
+		node.mu.Unlock()
 
 		// don't add again if physNode has already has this key put in
 		if !slices.Contains(physNodeIDsKeyPutIn, candidatePhysNodeID) {
@@ -389,9 +391,15 @@ func (node *Node) CoordinatePermFailureRecovery(permFailedNodeId int) error {
 		return err
 	}
 
-	for key, version := range failedStore.Data {
-		key = key
-		version = version
+	for key, versions := range failedStore.Data {
+		version := versions[len(versions)-1]
+		req := ClientPutArgs{Key: key, Value: version.Value}
+		reply := PutReply{}
+		err = node.Put(&req, &reply)	
+		if err != nil {
+			fmt.Printf("Error in CoordinatePermFailureRecovery when calling Node.Put for key: %s, value: %s", key, version.Value)
+			return err
+		}
 	}
 
 	return nil
@@ -581,13 +589,17 @@ func (node *Node) runAfterY() {
 
 //temporary failure func
 func (node *Node) runAfterZ() {
-	node.tempFailure = true
-	fmt.Printf("Node %d died.\n", node.id)
-	time.Sleep(time.Duration(12) * time.Second) //is this enough time?
-	//time.AfterFunc(time.Second*Z_TIME, func() { node.runAfterZ() }) //do we want to reschedule temp fail?
-	//just sleep the node longer then the fail time
-	node.tempFailure = false
-	fmt.Printf("Node %d revived.\n", node.id)
+	if node.id == 2 {
+		node.mu.Lock()
+		node.tempFailure = true
+		node.mu.Unlock()
+		fmt.Printf("Node %d died.\n", node.id)
+		time.Sleep(time.Duration(120) * time.Second) //is this enough time?
+		//time.AfterFunc(time.Second*Z_TIME, func() { node.runAfterZ() }) //do we want to reschedule temp fail?
+		//just sleep the node longer then the fail time
+		node.tempFailure = false
+		fmt.Printf("Node %d revived.\n", node.id)
+	}
 
 }
 
