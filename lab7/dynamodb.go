@@ -33,7 +33,7 @@ const (
 	//time for node to fail, from slides log(N) = log(8) = 3
 )
 var tempFailTime = float64(3 * Y_TIME) //for checking if a node is temporarily dead (potentiallly perm)
-var permFailTime = float64(5* Y_TIME) //for checking if node perm dead
+var permFailTime = float64(10* Y_TIME) //for checking if node perm dead
 var Z_TIME = CrashTime() //for node to temporarily die after Z_time
 
 //status states: Alive, TempFail, and PermFail, for combineTables to check
@@ -652,7 +652,7 @@ func (node *Node) runAfterZ() {
 		node.tempFailure = true
 		node.mu.Unlock()
 		fmt.Printf("Node %d died.\n", node.id)
-		time.Sleep(time.Duration(120) * time.Second) //is this enough time?
+		time.Sleep(time.Duration(15) * time.Second) //is this enough time?
 		//time.AfterFunc(time.Second*Z_TIME, func() { node.runAfterZ() }) //do we want to reschedule temp fail?
 		//just sleep the node longer then the fail time
 		node.tempFailure = false
