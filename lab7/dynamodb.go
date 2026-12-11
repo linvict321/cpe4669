@@ -310,44 +310,50 @@ func (node *Node) Get(req *GetArgs, reply *GetReply) error {
 
 func (node *Node) Put(req *ClientPutArgs, reply *PutReply) error {
 	c := node.consistentHash // for brevity
-	node_id_for_key, err := c.Get(req.Key)
-	//check node.membershiplist[node_id_for_key].tempFailure ?
-	if node.membership[node_id_for_key].Status == TempFail {
-		continue
-	}
 
 	kvReq := PutArgs{
 		Key: req.Key,
 		Value: req.Value,
 		TempHint: -1,
-		Coordinator: node_id_for_key,
-	}
-	err = node.peers[node_id_for_key].Call("KV.Put", &kvReq, reply)
-	if err != nil {
-		log.Fatal("error:", err)
+		Coordinator: -1, // placeholder for now
 	}
 
-	// put in the 2 replicas as well (into different physical nodes)
+	// get hash of key and idx of first virtual node it should go into
 	targetH := cHash(req.Key)
 	idx := sort.Search(len(c.hashSortedKeys),
-		func(i int) bool { return c.hashSortedKeys[i] >= targetH })
+	func(i int) bool { return c.hashSortedKeys[i] >= targetH })
 	if idx >= len(c.hashSortedKeys) { //if its at the end of ring
 		idx = 0
 	}
+	
+	// put into the first 3 physical nodes that aren't failed. Assumes only 1 node is failed at a time
+	physNodeIDsKeyPutIn := []int{}
+	var candidatePhysNodeID int
+	tempFailHint := -1
+	for len(physNodeIDsKeyPutIn) < NUM_REPLICAS {
+		candidatePhysNodeID = c.circleRing[c.hashSortedKeys[idx]]
+		if node.membership[candidatePhysNodeID].Status == TempFail {
+			tempFailHint = candidatePhysNodeID
+			continue
+		} else if node.membership[candidatePhysNodeID].Status == PermFail {
+			continue
+		}
 
-	physNodeIDsKeyPutIn := []int{node_id_for_key}
-	for range NUM_REPLICAS - 1 {
-		idx = (idx + 1) % len(c.hashSortedKeys)
-		for slices.Contains(physNodeIDsKeyPutIn, c.circleRing[c.hashSortedKeys[idx]]) {
-			idx = (idx + 1) % len(c.hashSortedKeys)
+		// don't add again if physNode has already has this key put in
+		if !slices.Contains(physNodeIDsKeyPutIn, candidatePhysNodeID) {
+			if len(physNodeIDsKeyPutIn) == 0 {
+				kvReq.Coordinator = candidatePhysNodeID
+			} else if len(physNodeIDsKeyPutIn) == NUM_REPLICAS - 1 {
+				kvReq.TempHint = tempFailHint
+			}
+			err := node.peers[candidatePhysNodeID].Call("KV.Put", kvReq, reply) //wanna add temporary failure stuff for put and get requests
+			if err != nil {
+				log.Fatal("error:", err)
+			}
+			physNodeIDsKeyPutIn = append(physNodeIDsKeyPutIn, candidatePhysNodeID)	
 		}
-		replicaNodeId, _ := c.circleRing[c.hashSortedKeys[idx]]
-		err = node.peers[replicaNodeId].Call("KV.Put", req, reply) //wanna add temporary failure stuff for put and get requests
-		if err != nil {
-			log.Fatal("error:", err)
-		}
+		idx = (idx + 1) % len(c.hashSortedKeys) // % included to allow wrapping around the hash ring
 	}
-
 	return nil
 }
 
@@ -384,7 +390,8 @@ func (node *Node) CoordinatePermFailureRecovery(permFailedNodeId int) error {
 	}
 
 	for key, version := range failedStore.Data {
-
+		key = key
+		version = version
 	}
 
 	return nil
