@@ -227,13 +227,13 @@ func (node *Node) CombineTables(incoming GossipArgs, reply *GossipReply) error {
 	//check for each node in membership table, if current membership node is temp failure, but incoming membership node is permanent, then call merkle tree stuff
 	for id, receiving := range incoming.Members { //iterate through node ids in membership table
 		old, exists := node.membership[id] //check if have node in membership table
-		if exists {
+		if exists { //always check permFail, only check tempFail if heartbeat is newer than current
 			if(old.Status == TempFail) && (receiving.Status == Alive){ //if revived, need to do tempfail recovery
-				//add list of id's of recovered nodes, and return in reply maybe
-				reply.Revived[old.Id - 1] = 1
+					//add list of id's of recovered nodes, and return in reply maybe
+					reply.Revived[id] = 1
 			} else if(old.Status == TempFail) && (receiving.Status == PermFail){ //if dead, need to do permfail recovery
 				//add list of dead nodes, and return in reply
-				reply.Dead[old.Id - 1] = 1
+				reply.Dead[id] = 1
 			}
 			if receiving.HbCount > old.HbCount { //update membership entry
 				receiving.Time = float64(time.Now().UnixNano()) / float64(time.Second)
@@ -274,7 +274,7 @@ func (node *Node) CheckFailures() {
 			if nodeId == node.id {
 				continue
 			}
-			if(member.Status == Alive) && (curTime - member.Time ) > permFailTime{ //setting to perm dead
+			if(curTime - member.Time ) > permFailTime{ //setting to perm dead
 				member.Status = PermFail
 				node.membership[nodeId] = member //b/c struct is copy so have to set oops
 			} else if (member.Status == Alive) && (curTime - member.Time ) > tempFailTime{ //setting to temp dead before perm dead
@@ -333,17 +333,16 @@ func (node *Node) Put(req *ClientPutArgs, reply *PutReply) error {
 	for len(physNodeIDsKeyPutIn) < NUM_REPLICAS {
 		candidatePhysNodeID = c.circleRing[c.hashSortedKeys[idx]]
 		node.mu.Lock()
-		if node.membership[candidatePhysNodeID].Status == TempFail {
+		nodeCandidate, exists := node.membership[candidatePhysNodeID]
+		node.mu.Unlock() //would hang when continued without unlocking so moved up here
+		if exists && nodeCandidate.Status == TempFail{
 			tempFailHint = candidatePhysNodeID
-			idx = (idx + 1) % len(c.hashSortedKeys)
-			node.mu.Unlock()
+			idx = (idx + 1) % len(c.hashSortedKeys) // % included to allow wrapping around the hash ring
 			continue
-		} else if node.membership[candidatePhysNodeID].Status == PermFail {
-			idx = (idx + 1) % len(c.hashSortedKeys)
-			node.mu.Unlock()
+		} else if exists && nodeCandidate.Status == PermFail {
+			idx = (idx + 1) % len(c.hashSortedKeys) // % included to allow wrapping around the hash ring
 			continue
 		}
-		node.mu.Unlock()
 
 		// don't add again if physNode has already has this key put in
 		if !slices.Contains(physNodeIDsKeyPutIn, candidatePhysNodeID) {
@@ -354,7 +353,7 @@ func (node *Node) Put(req *ClientPutArgs, reply *PutReply) error {
 			}
 			err := node.peers[candidatePhysNodeID].Call("KV.Put", kvReq, reply) //wanna add temporary failure stuff for put and get requests
 			if err != nil {
-				log.Fatal("error:", err)
+				return fmt.Errorf("KV.Put to node %d failed: %v", candidatePhysNodeID, err) //changed from fatal b/c closed client connection
 			}
 			physNodeIDsKeyPutIn = append(physNodeIDsKeyPutIn, candidatePhysNodeID)	
 		}
@@ -488,16 +487,35 @@ func (kv *KV) WriteStoreToLog() error {
 func (node *Node) tempFailureRecovery(failedId int){
 	//check this node store, loop through to see if any data has hint field (not -1), if not just return
 		//if data has hint field (id to send to) call KV.Put() to the node
+
+		//maybe make a copy of store Data map, with the key and versions b/c wanna delete a version 
+		//but can't delete while looping through
+		copyVersions := make(map[string][]vectorclock.Version)
 		for key, versions := range node.kv.store.Data{
-			for idx, ver := range versions{ //have to check each version? :(
+			for _, ver := range versions{
+				if ver.TempHint == failedId{
+					copyVersions[key] = append(copyVersions[key], ver)				}
+			}
+		}
+
+		for key, versions := range copyVersions{
+			for _, ver := range versions{ //have to check each version? :(
 				hintHandoff := ver.TempHint
 				if(hintHandoff != -1){
-					req := PutArgs{Key: key, Value: node.kv.store.Data[key][idx].Value}
+					req := PutArgs{Key: key, Value: ver.Value, TempHint: -1, Coordinator: ver.Coordinator}
 					reply := PutReply{}
-					node.kv.Put(&req, &reply)
-					//can't delete immediately cuz still looping through lol, so save to delete after
-					delete(node.kv.store.Data, key)
-
+					err := node.peers[failedId].Call("KV.Put", &req, &reply) //rpc to put to revived node
+					if err != nil {
+						fmt.Printf("Handoff to node %d failed: %v\n", failedId, err)
+						continue //so don't delete handoff if failed
+					}
+					//can't delete immediately cuz still looping through??
+					delete(node.kv.store.Data, key) //delete entire key?
+					
+					err = node.kv.WriteStoreToLog() //write updated kv to store afted deleting hinted one
+					if err != nil{
+						fmt.Printf("Error writing handoff updates to store: %v\n", err)
+					}
 				}
 			}
 		}
@@ -584,34 +602,40 @@ func (node *Node) runAfterY() {
 		return
 	}
 	//node.neighbors = node.InitializeNeighbors() //if we want more consistent gossip, not just half baked lab4 implementation lol
-	args := GossipArgs {node.membership}
+	//make copy of membership so doesn't accidentally read while getting updated
+	node.mu.Lock()
+	nodeMembership := make(map[int]Membership)
+	for id, member := range node.membership{
+		nodeMembership[id] = member
+	}
+	node.mu.Unlock()
+	args := GossipArgs {nodeMembership}
 	//do we have to init list of dead and revived nodes?? for recieving back
 	reply := GossipReply {}
-	//send our table to 2 neighbors
+	//send our table to 2 neighbors, check both replies
 	for _, nID := range node.neighbors {
 		node.GossipRPC(nID, args, &reply)
-	}
-
-	//note: in temp fail function have to iterate through store and see if any of the KV data has a hint (not -1)
-	if(reply.Revived != [5]int{}){ //if perm dead list isn't empty/all 0's
-		//for everything in list need to call temp failure func
-		for idx, recovered := range reply.Revived {
-			if(recovered == 1){
-				node.tempFailureRecovery(idx)
+		//note: in temp fail function have to iterate through store and see if any of the KV data has a hint (not -1)
+		if(reply.Revived != [5]int{}){ //if perm dead list isn't empty/all 0's
+			//for everything in list need to call temp failure func
+			for idx, recovered := range reply.Revived {
+				if(recovered == 1){
+					node.tempFailureRecovery(idx)
+				}
+			}
+		}
+		if(reply.Dead != [5]int{}){ //if perm dead list isn't empty/all 0's
+			//for everything in list call perm failure func
+			for idx, died := range reply.Dead {
+				if(died == 1){
+					node.CoordinatePermFailureRecovery(idx) //?maybe
+				}
 			}
 		}
 	}
-	if(reply.Dead != [5]int{}){ //if perm dead list isn't empty/all 0's
-		//for everything in list call perm failure func
-		for idx, died := range reply.Dead {
-			//call permFailRecovery(id, and other stuff idk)
-			idx++ //temp so no warnings
-			died++
-		}
-	}
 
-	node.printMembership()
 	node.CheckFailures()
+	node.printMembership()
 
 	//reschedule for next y secs
 	time.AfterFunc(time.Second*Y_TIME, func() { node.runAfterY() })
