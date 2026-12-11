@@ -491,10 +491,8 @@ func (node *Node) tempFailureRecovery(failedId int){
 					req := PutArgs{Key: key, Value: node.kv.store.Data[key][idx].Value}
 					reply := PutReply{}
 					node.kv.Put(&req, &reply)
-					//rpc call KV.Put()
 					//can't delete immediately cuz still looping through lol, so save to delete after
-					node.kv.store.Data = 
-					//delete(node.kv.store.Data[idx], key) //this just getting rid of hint how to delete?
+					delete(node.kv.store.Data, key)
 
 				}
 			}
@@ -604,7 +602,7 @@ func (node *Node) runAfterY() {
 		for idx, died := range reply.Dead {
 			//call permFailRecovery(id, and other stuff idk)
 			idx++ //temp so no warnings
-			died = died
+			died++
 		}
 	}
 
