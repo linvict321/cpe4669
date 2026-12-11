@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/rpc"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -32,6 +33,13 @@ type ClientGetAllReply struct {
 	Stores map[int]vectorclock.Store
 }
 
+type SleepArgs struct {
+	NodeIdToSleep int
+}
+
+type SleepReply struct {
+}
+
 func main() {
 	serverAddr := flag.String("addr", "localhost:5000", "node RPC address")
 	flag.Parse()
@@ -51,6 +59,32 @@ func main() {
 		switch fields[0] {
 		case "quit", "exit":
 			return
+		case "sleep":
+			if len(fields) < 2 {
+				fmt.Println("Usage: sleep <node_id>")
+				continue
+			}
+			nodeIdToSleep, _ :=  strconv.Atoi(fields[1])
+			args := SleepArgs{ NodeIdToSleep: nodeIdToSleep } 
+			if err := client.Call("Node.CoordinateSleepNode", &args, &struct{}{}); err != nil {
+				fmt.Println("Sleep failed:", err)
+			} else {
+				fmt.Printf("Node %d slept", nodeIdToSleep)
+			}
+
+		case "wake":
+			if len(fields) < 2 {
+				fmt.Println("Usage: wake <node_id>")
+				continue
+			}
+			nodeIdToWake, _ :=  strconv.Atoi(fields[1])
+			args := SleepArgs{ NodeIdToSleep: nodeIdToWake } 
+			if err := client.Call("Node.CoordinateWakeNode", &args, &struct{}{}); err != nil {
+				fmt.Println("Wake failed:", err)
+			} else {
+				fmt.Printf("Node %d slept", nodeIdToWake)
+			}
+
 		case "put":
 			if len(fields) < 3 {
 				fmt.Println("Usage: put <key> <value>")
