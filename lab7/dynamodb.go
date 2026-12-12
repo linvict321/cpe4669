@@ -388,6 +388,7 @@ func (node *Node) GetAll(req *ClientGetAllArgs, reply *ClientGetAllReply) error 
 	return nil
 }
 
+// only root node (0) runs this
 // for every key in dead node's store, calls KV.Put for the new physical replica node that's next
 // on the consistent hashing so each key gets back up to 3 physical replicas
 func (node *Node) CoordinatePermFailureRecovery(permFailedNodeId int) error {
