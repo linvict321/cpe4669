@@ -15,11 +15,11 @@ import (
 	// "slices"
 	// "sort"
 	"encoding/json"
+	"lab7/vectorclock"
 	"path/filepath"
 	"strconv"
 	"sync"
 	"time"
-	"lab7/vectorclock"
 )
 
 //coordinator handles looking at temp node (sloppy quorum and hinted handoff) to get info back to revived node, the node itself won't know
@@ -32,7 +32,7 @@ const (
 	//time for node to fail, from slides log(N) = log(8) = 3
 )
 var tempFailTime = float64(3 * Y_TIME) //for checking if a node is temporarily dead (potentiallly perm)
-var permFailTime = float64(30* Y_TIME) //for checking if node perm dead
+var permFailTime = float64(10* Y_TIME) //for checking if node perm dead
 var Z_TIME = CrashTime() //for node to temporarily die after Z_time
 
 //status states: Alive, TempFail, and PermFail, for combineTables to check
@@ -300,6 +300,62 @@ func (node *Node) PrintMsg(msg string) {
 // Coordinator
 //
 
+type PingArgs struct {
+}
+
+type GetReplicaIdsForKeyReply struct {
+	physNodeIds []int
+	tempHint int
+}
+
+func (node *Node) GetReplicaIdsForKey(key string) GetReplicaIdsForKeyReply {
+	c := node.consistentHash // for brevity
+
+	// get hash of key and idx of first virtual node it should go into
+	targetH := cHash(key)
+	idx := sort.Search(len(c.hashSortedKeys),
+	func(i int) bool { return c.hashSortedKeys[i] >= targetH })
+	if idx >= len(c.hashSortedKeys) { //if its at the end of ring
+		idx = 0
+	}
+	
+	var reply GetReplicaIdsForKeyReply
+	// put into the first 3 physical nodes that aren't failed. Assumes only 1 node is failed at a time
+	reply.physNodeIds = []int{}
+	var candidatePhysNodeID int
+	reply.tempHint = -1
+	for len(reply.physNodeIds) < NUM_REPLICAS {
+		candidatePhysNodeID = c.circleRing[c.hashSortedKeys[idx]]
+		node.mu.Lock()
+		nodeCandidate, exists := node.membership[candidatePhysNodeID]
+		node.mu.Unlock() //would hang when continued without unlocking so moved up here
+		if exists && nodeCandidate.Status == TempFail{
+			reply.tempHint = candidatePhysNodeID
+			idx = (idx + 1) % len(c.hashSortedKeys) // % included to allow wrapping around the hash ring
+			continue
+		} else if exists && nodeCandidate.Status == PermFail {
+			idx = (idx + 1) % len(c.hashSortedKeys) // % included to allow wrapping around the hash ring
+			continue
+		}
+
+		// don't add again if physNode has already has this key put in
+		if !slices.Contains(reply.physNodeIds, candidatePhysNodeID) {
+			err := node.peers[candidatePhysNodeID].Call("KV.Ping", &PingArgs{}, &PingArgs{}) //wanna add temporary failure stuff for put and get requests
+			if err != nil {
+				if err.Error() == "tempFailed" {
+					reply.tempHint = candidatePhysNodeID
+					idx = (idx + 1) % len(c.hashSortedKeys)
+					continue
+				}
+				fmt.Printf("KV.Ping to node %d failed: %v", candidatePhysNodeID, err) //changed from fatal b/c closed client connection
+			}
+			reply.physNodeIds = append(reply.physNodeIds, candidatePhysNodeID)	
+		}
+		idx = (idx + 1) % len(c.hashSortedKeys) // % included to allow wrapping around the hash ring
+	}
+	return reply
+}
+
 // TODO: add alive check using the membership.
 // TODO: add code that gets the key's value from the next replica node if the coordinator node is failed
 func (node *Node) Get(req *GetArgs, reply *GetReply) error {
@@ -317,8 +373,6 @@ func (node *Node) Get(req *GetArgs, reply *GetReply) error {
 }
 
 func (node *Node) Put(req *ClientPutArgs, reply *PutReply) error {
-	c := node.consistentHash // for brevity
-
 	kvReq := PutArgs{
 		Key: req.Key,
 		Value: req.Value,
@@ -326,51 +380,18 @@ func (node *Node) Put(req *ClientPutArgs, reply *PutReply) error {
 		Coordinator: -1, // placeholder for now
 	}
 
-	// get hash of key and idx of first virtual node it should go into
-	targetH := cHash(req.Key)
-	idx := sort.Search(len(c.hashSortedKeys),
-	func(i int) bool { return c.hashSortedKeys[i] >= targetH })
-	if idx >= len(c.hashSortedKeys) { //if its at the end of ring
-		idx = 0
-	}
+	physNodeIdsReply := node.GetReplicaIdsForKey(req.Key)
 	
-	// put into the first 3 physical nodes that aren't failed. Assumes only 1 node is failed at a time
-	physNodeIDsKeyPutIn := []int{}
-	var candidatePhysNodeID int
-	tempFailHint := -1
-	for len(physNodeIDsKeyPutIn) < NUM_REPLICAS {
-		candidatePhysNodeID = c.circleRing[c.hashSortedKeys[idx]]
-		node.mu.Lock()
-		nodeCandidate, exists := node.membership[candidatePhysNodeID]
-		node.mu.Unlock() //would hang when continued without unlocking so moved up here
-		if exists && nodeCandidate.Status == TempFail{
-			tempFailHint = candidatePhysNodeID
-			idx = (idx + 1) % len(c.hashSortedKeys) // % included to allow wrapping around the hash ring
-			continue
-		} else if exists && nodeCandidate.Status == PermFail {
-			idx = (idx + 1) % len(c.hashSortedKeys) // % included to allow wrapping around the hash ring
-			continue
+	for i, physNodeId := range physNodeIdsReply.physNodeIds {
+		if i == 0 {
+			kvReq.Coordinator = physNodeId
+		} else if i == NUM_REPLICAS - 1 {
+			kvReq.TempHint = physNodeIdsReply.tempHint
 		}
-
-		// don't add again if physNode has already has this key put in
-		if !slices.Contains(physNodeIDsKeyPutIn, candidatePhysNodeID) {
-			if len(physNodeIDsKeyPutIn) == 0 {
-				kvReq.Coordinator = candidatePhysNodeID
-			} else if len(physNodeIDsKeyPutIn) == NUM_REPLICAS - 1 {
-				kvReq.TempHint = tempFailHint
-			}
-			err := node.peers[candidatePhysNodeID].Call("KV.Put", kvReq, reply) //wanna add temporary failure stuff for put and get requests
-			if err != nil {
-				if err.Error() == "tempFailed" {
-					tempFailHint = candidatePhysNodeID
-					idx = (idx + 1) % len(c.hashSortedKeys)
-					continue
-				}
-				return fmt.Errorf("KV.Put to node %d failed: %v", candidatePhysNodeID, err) //changed from fatal b/c closed client connection
-			}
-			physNodeIDsKeyPutIn = append(physNodeIDsKeyPutIn, candidatePhysNodeID)	
+		err := node.peers[physNodeId].Call("KV.Put", kvReq, reply) //wanna add temporary failure stuff for put and get requests
+		if err != nil {
+			return fmt.Errorf("KV.Put to node %d failed: %v", physNodeId, err) //changed from fatal b/c closed client connection
 		}
-		idx = (idx + 1) % len(c.hashSortedKeys) // % included to allow wrapping around the hash ring
 	}
 	return nil
 }
@@ -410,11 +431,20 @@ func (node *Node) CoordinatePermFailureRecovery(permFailedNodeId int) error {
 
 	for key, versions := range failedStore.Data {
 		version := versions[len(versions)-1]
-		req := ClientPutArgs{Key: key, Value: version.Value}
+
+		physNodeReply := node.GetReplicaIdsForKey(key)
+
+		req := PutArgs{
+			Key: key,
+			Value: version.Value,
+			TempHint: physNodeReply.tempHint,
+			Coordinator: physNodeReply.physNodeIds[0],
+		}
 		reply := PutReply{}
-		err = node.Put(&req, &reply)	
+		newReplicaId := physNodeReply.physNodeIds[len(physNodeReply.physNodeIds)-1]
+		err = node.peers[newReplicaId].Call("KV.Put", &req, &reply)
 		if err != nil {
-			fmt.Printf("Error in CoordinatePermFailureRecovery when calling Node.Put for key: %s, value: %s", key, version.Value)
+			fmt.Printf("Error in CoordinatePermFailureRecovery when calling KV.Put (to node %d) for key: %s, value: %s", newReplicaId, key, version.Value)
 			return err
 		}
 	}
@@ -432,6 +462,13 @@ type KV struct {
 	nodeId int
 	store  *vectorclock.Store
 	tempFailure bool // same as the Node.tempFailure
+}
+
+func (kv *KV) Ping(args *PingArgs, reply *PingArgs) error {
+	if kv.tempFailure {
+		return fmt.Errorf("tempFailed")
+	}
+	return nil
 }
 
 //if versions are different, then can't return anyting "system is down"
