@@ -279,8 +279,9 @@ func (node *Node) CheckFailures() {
 				node.membership[nodeId] = member //b/c struct is copy so have to set oops
 				fmt.Printf("Node %d temporarily failed\n", nodeId)
 			} else if (member.Status == Alive) && (curTime - member.Time ) > tempFailTime{ //setting to temp dead before perm dead
-				member.Status = TempFail
+				member.Status = PermFail
 				node.membership[nodeId] = member
+				fmt.Printf("Node %d permanently failed\n", nodeId)
 			}
 	}
 }
