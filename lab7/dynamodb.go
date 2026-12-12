@@ -19,7 +19,6 @@ import (
 	"strconv"
 	"sync"
 	"time"
-
 	"lab7/vectorclock"
 )
 
@@ -235,7 +234,7 @@ func (node *Node) CombineTables(incoming GossipArgs, reply *GossipReply) error {
 			} else if(old.Status == TempFail) && (receiving.Status == PermFail){ //if dead, need to do permfail recovery
 				//add list of dead nodes, and return in reply
 				reply.Dead[id] = 1
-				node.CoordinatePermFailureRecovery(old.Id) //testing
+				//node.CoordinatePermFailureRecovery(old.Id) //testing
 			}
 			if receiving.HbCount > old.HbCount { //update membership entry
 				receiving.Time = float64(time.Now().UnixNano()) / float64(time.Second)
@@ -279,7 +278,12 @@ func (node *Node) CheckFailures() {
 			if(curTime - member.Time ) > permFailTime{ //setting to perm dead
 				member.Status = PermFail
 				node.membership[nodeId] = member //b/c struct is copy so have to set oops
+				node.mu.Unlock()
 				fmt.Printf("Node %d permanantly failed\n", nodeId)
+				if (node.id == 0){
+					node.CoordinatePermFailureRecovery(nodeId) //testing
+				}
+				node.mu.Lock()
 			} else if (member.Status == Alive) && (curTime - member.Time ) > tempFailTime{ //setting to temp dead before perm dead
 				member.Status = TempFail
 				node.membership[nodeId] = member
