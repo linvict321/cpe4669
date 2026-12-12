@@ -356,6 +356,11 @@ func (node *Node) Put(req *ClientPutArgs, reply *PutReply) error {
 			}
 			err := node.peers[candidatePhysNodeID].Call("KV.Put", kvReq, reply) //wanna add temporary failure stuff for put and get requests
 			if err != nil {
+				if err.Error() == "tempFailed" {
+					tempFailHint = candidatePhysNodeID
+					idx = (idx + 1) % len(c.hashSortedKeys)
+					continue
+				}
 				return fmt.Errorf("KV.Put to node %d failed: %v", candidatePhysNodeID, err) //changed from fatal b/c closed client connection
 			}
 			physNodeIDsKeyPutIn = append(physNodeIDsKeyPutIn, candidatePhysNodeID)	
@@ -420,6 +425,7 @@ type KV struct {
 	mu     sync.Mutex
 	nodeId int
 	store  *vectorclock.Store
+	tempFailure bool // same as the Node.tempFailure
 }
 
 //if versions are different, then can't return anyting "system is down"
@@ -445,7 +451,10 @@ func (kv *KV) Put(args *PutArgs, reply *PutReply) error {
 	defer kv.mu.Unlock()
 	//node chosen in sloppy quoroum will call put() to give back to revived node
 
-	//TODO: how to input the vector clock for this object?
+	if kv.tempFailure {
+		return fmt.Errorf("tempFailed")
+	}
+
 	kv.store.PutVersion(args.Key, args.Value, args.TempHint, args.Coordinator, nil)
 
 	err := kv.WriteStoreToLog()
@@ -674,6 +683,7 @@ func (node *Node) CoordinateSleepNode(args *SleepArgs, reply *SleepReply) error 
 func (node *Node) SleepNode(args *SleepArgs, reply *SleepReply) error {
 	node.mu.Lock()
 	node.tempFailure = true
+	node.kv.tempFailure = true
 	node.mu.Unlock()
 	fmt.Printf("Node %d slept.\n", node.id)
 	
@@ -687,6 +697,7 @@ func (node *Node) CoordinateWakeNode(args *SleepArgs, reply *SleepReply) error {
 func (node *Node) WakeNode(args *SleepArgs, reply *SleepReply) error {
 	node.mu.Lock()
 	node.tempFailure = false
+	node.kv.tempFailure = false
 	self := node.membership[node.id]
 	self.Status = Alive
 	node.membership[node.id] = self
