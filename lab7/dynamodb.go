@@ -215,7 +215,7 @@ func (node *Node) incrementHb() {
 	node.membership[node.id] = self
 }
 
-//from lab5, slightly modified for GossipArgs
+//called from gossipRPC, node doing gossipRPC instead makes peer/neighbor call CombineTables
 func (node *Node) CombineTables(incoming GossipArgs, reply *GossipReply) error {
 	node.mu.Lock()
 	defer node.mu.Unlock()
@@ -229,11 +229,13 @@ func (node *Node) CombineTables(incoming GossipArgs, reply *GossipReply) error {
 		old, exists := node.membership[id] //check if have node in membership table
 		if exists { //always check permFail, only check tempFail if heartbeat is newer than current
 			if(old.Status == TempFail) && (receiving.Status == Alive){ //if revived, need to do tempfail recovery
-					//add list of id's of recovered nodes, and return in reply maybe
-					reply.Revived[id] = 1
+				//add list of id's of recovered nodes, and return in reply maybe
+				reply.Revived[id] = 1
+				node.tempFailureRecovery(old.Id) //testing to see if doing recovery immedatiely will fix
 			} else if(old.Status == TempFail) && (receiving.Status == PermFail){ //if dead, need to do permfail recovery
 				//add list of dead nodes, and return in reply
 				reply.Dead[id] = 1
+				node.CoordinatePermFailureRecovery(old.Id) //testing
 			}
 			if receiving.HbCount > old.HbCount { //update membership entry
 				receiving.Time = float64(time.Now().UnixNano()) / float64(time.Second)
