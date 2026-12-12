@@ -111,6 +111,7 @@ type ClientGetAllArgs struct {
 
 type ClientGetAllReply struct {
 	Stores map[int]vectorclock.Store
+	FailedIds []int
 }
 
 type CliArgs struct {
@@ -406,13 +407,18 @@ func (node *Node) Put(req *ClientPutArgs, reply *PutReply) error {
 
 func (node *Node) GetAll(req *ClientGetAllArgs, reply *ClientGetAllReply) error {
 	reply.Stores = make(map[int]vectorclock.Store)
+	reply.FailedIds = make([]int, 0)
 	for i := range node.totalNodes {
 		nodeReq := new(GetAllArgs)
 		nodeReply := new(GetAllReply)
 		err := node.peers[i].Call("KV.GetAll", nodeReq, nodeReply)
 		if err != nil {
-			fmt.Printf("Error: Node '%d' not available!", i)
-			continue
+			if err.Error() == "tempFailed" {
+				reply.FailedIds = append(reply.FailedIds, i)
+			} else {
+				fmt.Printf("Error: Node '%d' not available!", i)
+				continue
+			}
 		}
 		reply.Stores[i] = nodeReply.Store
 	}
@@ -518,6 +524,10 @@ func (kv *KV) Put(args *PutArgs, reply *PutReply) error {
 func (kv *KV) GetAll(args *GetAllArgs, reply *GetAllReply) error {
 	kv.mu.Lock()
 	defer kv.mu.Unlock()
+
+	if kv.tempFailure {
+		return fmt.Errorf("tempFailed")
+	}
 
 	reply.Store = *kv.store
 

@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/rpc"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -31,6 +32,7 @@ type ClientGetAllArgs struct {
 
 type ClientGetAllReply struct {
 	Stores map[int]vectorclock.Store
+	FailedIds []int
 }
 
 type SleepArgs struct {
@@ -96,6 +98,7 @@ func main() {
 			} else {
 				fmt.Println("OK")
 			}
+
 		case "get":
 			if len(fields) != 2 {
 				fmt.Println("Usage: get <key>")
@@ -108,6 +111,7 @@ func main() {
 			} else {
 				fmt.Println(reply.Value)
 			}
+
 		case "getAll":
 			if len(fields) != 1 {
 				fmt.Println("Usage: getAll")
@@ -122,6 +126,10 @@ func main() {
 				continue
 			}
 			for nodeId, store := range reply.Stores {
+				if slices.Contains(reply.FailedIds, nodeId) {
+					fmt.Println("~~~~~ Node", nodeId, "UNAVAILABLE ===========================")
+					continue
+				}
 				fmt.Println("Node", nodeId, "===========================")
 				for key, versions := range store.Data {
 					fmt.Printf("  Key: %q\n", key)
