@@ -72,6 +72,7 @@ type Node struct {
 	tempFailure bool //for temp failure, to bypass runAfter funcs when sleeping
 	mu 			sync.Mutex //mutex lock so two neighbors don't call combineTables at once
 	kv			*KV
+	permFailedNodeIds []int
 }
 
 // Common RPC request/reply definitions
@@ -169,6 +170,8 @@ func initNode(args CliArgs) *Node { // Go garbage collector means don't need to 
 	for i := range args.N {
 		node.consistentHash.Add(i)
 	}
+
+	node.permFailedNodeIds = make([]int, 0)
 
 	return node
 }
@@ -281,7 +284,10 @@ func (node *Node) CheckFailures() {
 				node.mu.Unlock()
 				fmt.Printf("Node %d permanantly failed\n", nodeId)
 				if (node.id == 0){
-					node.CoordinatePermFailureRecovery(nodeId) //testing
+					if !slices.Contains(node.permFailedNodeIds, nodeId) {
+						node.permFailedNodeIds = append(node.permFailedNodeIds, nodeId)
+						node.CoordinatePermFailureRecovery(nodeId)
+					}
 				}
 				node.mu.Lock()
 			} else if (member.Status == Alive) && (curTime - member.Time ) > tempFailTime{ //setting to temp dead before perm dead
