@@ -1,13 +1,5 @@
 # Lab 7 - DynamoDB
 
-## Requirements
-
-This implementation uses a pre-existing Merkle tree library that is not built-in and must be added.
-
-```bash
-go get github.com/cbergoon/merkletree
-```
-
 ## Usage with RPC Setup
 
 cd into the lab7 directory
@@ -35,12 +27,15 @@ Once connected, you can interface with the distributed database using the follow
 ```sh
 put <key> <value>
 get <key>
-quit
+getAll             // prints all contents of all nodes
+sleep <node_id>    // simulated node failure
+wake <node_id>     // simulated node recovery
+quit               // disconnects client (server nodes still run)
 ```
 
 ### Troubleshooting
 
-Note that if the nodes do not seem to connect to one another, try adjusting the BASE_PORT global const in BOTH `start_election.py` and `client.go` to a different allowable port. This was found to be the cause of some issues on one our of local machines.
+Note that if the nodes do not seem to connect to one another, try adjusting the BASE_PORT global const in ALL OF `start_election.py`, `dynamodb.go` and `client.go` to a different allowable port. This was found to be the cause of some issues on one our of local machines.
 
 ### References
 
