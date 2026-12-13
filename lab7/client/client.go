@@ -71,7 +71,7 @@ func main() {
 			if err := client.Call("Node.CoordinateSleepNode", &args, &struct{}{}); err != nil {
 				fmt.Println("Sleep failed:", err)
 			} else {
-				fmt.Printf("Node %d slept", nodeIdToSleep)
+				fmt.Printf("Node %d slept\n", nodeIdToSleep)
 			}
 
 		case "wake":
@@ -84,7 +84,7 @@ func main() {
 			if err := client.Call("Node.CoordinateWakeNode", &args, &struct{}{}); err != nil {
 				fmt.Println("Wake failed:", err)
 			} else {
-				fmt.Printf("Node %d awoke", nodeIdToWake)
+				fmt.Printf("Node %d awoke\n", nodeIdToWake)
 			}
 
 		case "put":
