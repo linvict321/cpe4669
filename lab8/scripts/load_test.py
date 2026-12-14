@@ -18,13 +18,11 @@ def main():
     while time.monotonic() - start < 30:
         if db.llen("wordcount:jobs") < 40:
             jobs = []
-
             for i in range(5):
                 job = {
                     "id": str(uuid.uuid4()),
                     "text": text
                 }
-
                 jobs.append(json.dumps(job))
 
             db.rpush("wordcount:jobs", *jobs)
